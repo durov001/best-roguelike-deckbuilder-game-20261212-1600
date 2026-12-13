@@ -1,7 +1,8 @@
 // FLOODMARK content data. Everything counted in the title lives here and is
-// used by the game: 240 cards (80 cores x 3 suits, each with 3 tide-forms =
-// 720 forms), 64 tide-charms, 48 foes, 9 bosses, 36 events, 24 bottled
-// tides, 3 keepers, 3 acts x 16 rooms.
+// used by the game: 480 cards (80 cores x 3 suits x 2 marks — plain and
+// gilded — each with 3 tide-forms = 1,440 forms), 160 tide-charms, 120
+// foes, 12 bosses, 96 events, 36 bottled tides, 3 keepers, 3 acts x 17
+// rooms = 51 rooms a run.
 //
 // A card core is one row: [noun, type, cost, rarity, ops, keywords, motif].
 // Ops are read by one interpreter in state.js. Numeric ops (dmg, aoe, ward,
@@ -113,18 +114,18 @@ const CORES = [
 ];
 
 export const POWER_TEXT = {
-  rising: 'Each FLOOD card you resolve: +1 CURRENT.',
-  brineheart: 'Foes that strike you gain 2 BRINED.',
+  rising: 'FLOOD resolve: +1 CURRENT.',
+  brineheart: 'Strikers gain 2 BRINED.',
   lampheart: 'Turn start: heal 2.',
   stormblood: 'Turn start: +1 OIL.',
   reefskin: 'Turn start: +4 WARD.',
-  floodcaller: 'Your FLOOD slot multiplies x4.',
-  ebbwalker: 'EBB attacks deal +3 DMG.',
-  deeplungs: 'Draw +1 card each turn.',
-  saltward: 'WARD no longer expires.',
-  galeforce: 'Attacks deal +2 DMG.',
-  moonbless: 'Queue a FLOOD card: heal 3.',
-  oath: 'Turn start: +6 WARD. +2 CURRENT now.',
+  floodcaller: 'FLOOD slot multiplies x4.',
+  ebbwalker: 'EBB attacks +3 DMG.',
+  deeplungs: 'Draw +1 each turn.',
+  saltward: 'WARD never expires.',
+  galeforce: 'Attacks +2 DMG.',
+  moonbless: 'Queue FLOOD: heal 3.',
+  oath: 'Turn start: +6 WARD.',
 };
 
 const SCALING = new Set(['dmg', 'aoe', 'ward', 'brine', 'heal']);
@@ -135,7 +136,9 @@ function cardName(core, suit, coreIdx) {
   return (adj + ' ' + core[0]).toUpperCase();
 }
 
-// The full 240-card pool. Every card is draftable in a run.
+// The full 480-card pool: 240 plain (ids 0-239, starter decks point here)
+// plus 240 gilded (ids 240-479) — same cores and suits, +2 on every scaling
+// number, one rarity step up, gold-trimmed face. Every card is draftable.
 export const CARDS = [];
 CORES.forEach((core, coreIdx) => {
   SUITS.forEach((suit, suitIdx) => {
@@ -150,6 +153,25 @@ CORES.forEach((core, coreIdx) => {
       ops: core[4],
       keywords: core[5],
       motif: core[6],
+      gilded: false,
+    });
+  });
+});
+CORES.forEach((core, coreIdx) => {
+  SUITS.forEach((suit, suitIdx) => {
+    CARDS.push({
+      id: 240 + coreIdx * 3 + suitIdx,
+      core: coreIdx,
+      suit: suit.id,
+      name: 'GILDED ' + cardName(core, suit, coreIdx),
+      type: core[1],
+      cost: core[2],
+      rarity: core[3] === 'c' ? 'u' : 'r',
+      ops: core[4].map(([kind, amount, hits]) =>
+        SCALING.has(kind) ? [kind, amount + 2, hits] : [kind, amount, hits]),
+      keywords: core[5],
+      motif: core[6],
+      gilded: true,
     });
   });
 });
@@ -196,7 +218,7 @@ export function cardEffectText(card) {
 export { SCALING };
 
 // ---------------------------------------------------------------------------
-// Foes: 16 kinds x 3 acts = 48. Each act's version is a distinct named foe
+// Foes: 40 kinds x 3 acts = 120. Each act's version is a distinct named foe
 // with its own HP and intent pattern. Intent: [kind, phase, amount] where
 // kind is strike / ward / buff / brine / weaken / summon.
 // ---------------------------------------------------------------------------
@@ -219,6 +241,30 @@ const FOE_KINDS = [
   ['serpent', ['Shoal Serpent', 'Storm Serpent', 'World Serpent Pup'], [32, 54, 82]],
   ['gull', ['Corpse Gull', 'Storm Gull Flock', 'Albatross of Omens'], [21, 36, 55]],
   ['whale', ['Whale Shade', 'Drowned Whale', 'Leviathan Shade'], [42, 70, 104]],
+  ['crab', ['Pebble Crab', 'Bastion Crab', 'Throne Crab'], [24, 42, 63]],
+  ['eel', ['Mud Eel', 'Voltage Eel', 'Crown Eel'], [20, 35, 54]],
+  ['jelly', ['Drift Jelly', 'Bell Jelly', 'Abbess Jelly'], [22, 37, 58]],
+  ['angler', ['Pale Angler', 'Widow Angler', 'Extinguished Angler'], [26, 44, 66]],
+  ['shark', ['Sand Shark', 'Harbor Reaver', 'Cathedral Shark'], [31, 52, 79]],
+  ['drowned', ['Drowned Cook', 'Drowned Mate', 'Drowned Admiral'], [28, 47, 71]],
+  ['squid', ['Reef Squid', 'Velvet Squid', 'Throne Squid'], [25, 42, 64]],
+  ['turtle', ['Moss Turtle', 'Rampart Turtle', 'Citadel Turtle'], [36, 58, 87]],
+  ['ray', ['Skate Shade', 'Veil Ray', 'Umbra Ray'], [23, 39, 60]],
+  ['urchin', ['Needle Urchin', 'Diadem Urchin', 'Sovereign Urchin'], [21, 36, 56]],
+  ['hermit', ['Hermit of Ropes', 'Hermit of Lanterns', 'Hermit of Anchors'], [27, 45, 68]],
+  ['siren', ['Harbor Siren', 'Gale Siren', 'Regent Siren'], [24, 41, 63]],
+  ['barnacle', ['Dock Golem', 'Breakwater Golem', 'Beacon Golem'], [37, 61, 92]],
+  ['serpent', ['Kelp Serpent', 'Monsoon Serpent', 'Elder Serpent'], [30, 50, 77]],
+  ['gull', ['Harbor Gull', 'Tempest Gull', 'Omen Albatross'], [19, 33, 52]],
+  ['whale', ['Calf Shade', 'Bell Whale', 'Abyss Whale'], [39, 65, 97]],
+  ['crab', ['Fiddler Crab', 'Siege Crab', 'Emperor Crab'], [27, 46, 69]],
+  ['jelly', ['Glass Jelly', 'Choir Jelly', 'Matriarch Jelly'], [26, 43, 65]],
+  ['drowned', ['Drowned Chaplain', 'Drowned Surgeon', 'Drowned Commodore'], [33, 54, 80]],
+  ['shark', ['Mako Shade', 'Wreck Shark', 'Sovereign Shark'], [35, 58, 86]],
+  ['squid', ['Glass Squid', 'Choir Squid', 'Kraken Matriarch'], [29, 48, 72]],
+  ['angler', ['Ember Angler', 'Confessor Angler', 'Final Angler'], [30, 50, 74]],
+  ['serpent', ['Reef Serpent', 'Typhoon Serpent', 'First Serpent'], [34, 56, 84]],
+  ['barnacle', ['Pier Golem', 'Tidewall Golem', 'Last Lighthouse Golem'], [43, 70, 103]],
 ];
 
 // Intent patterns rotate by kind so foes feel different: some strike early
@@ -240,7 +286,7 @@ FOE_KINDS.forEach(([kind, names, hps], kindIdx) => {
       ([k, phase, amount]) => [k, phase, Math.round(amount * scale)],
     );
     FOES.push({
-      id: act * 16 + kindIdx,
+      id: act * 40 + kindIdx,
       kind,
       act: act + 1,
       name: names[act].toUpperCase(),
@@ -251,8 +297,10 @@ FOE_KINDS.forEach(([kind, names, hps], kindIdx) => {
   }
 });
 
-// Bosses: 3 per act, each with a phase-II twist at half HP.
+// Bosses: 4 per act, each with a phase-II twist at half HP.
 export const BOSSES = [
+  { act: 1, kind: 'siren', name: 'THE HARBOR WIDOW', hp: 125, phase2: 'Sings your ward away each turn.',
+    pattern: [['weaken', 0, 2], ['strike', 1, 13], ['strike', 2, 17], ['ward', 0, 14]] },
   { act: 1, kind: 'drowned', name: 'THE DROWNED BELLKEEPER', hp: 120, phase2: 'Strikes move one phase earlier.',
     pattern: [['strike', 1, 12], ['ward', 0, 16], ['strike', 2, 16], ['brine', 1, 3]] },
   { act: 1, kind: 'crab', name: 'MOTHER OF CRABS', hp: 135, phase2: 'Summons a crab each turn.',
@@ -269,12 +317,16 @@ export const BOSSES = [
     pattern: [['ward', 0, 24], ['strike', 2, 26], ['strike', 1, 18], ['buff', 0, 3]] },
   { act: 3, kind: 'squid', name: 'THE FLOOD ITSELF', hp: 245, phase2: 'All strikes move to EBB.',
     pattern: [['strike', 2, 24], ['summon', 0, 0], ['strike', 1, 18], ['brine', 2, 5]] },
+  { act: 2, kind: 'turtle', name: 'MOTHER OF PEARLS', hp: 205, phase2: 'Shell hardens: ward 24 each turn.',
+    pattern: [['ward', 0, 22], ['strike', 2, 21], ['summon', 0, 0], ['strike', 1, 15]] },
+  { act: 3, kind: 'drowned', name: 'THE NINTH BELL', hp: 265, phase2: 'The bell tolls: strikes land a phase early.',
+    pattern: [['strike', 1, 19], ['brine', 1, 5], ['strike', 2, 27], ['ward', 0, 24]] },
   { act: 3, kind: 'jelly', name: 'THE LAST TIDE', hp: 275, phase2: 'Heals 15 each turn.',
     pattern: [['strike', 1, 20], ['ward', 0, 26], ['strike', 2, 28], ['weaken', 0, 3]] },
 ];
 
 // ---------------------------------------------------------------------------
-// Tide-charms (relics): 16 families x 4 materials = 64. The interpreter in
+// Tide-charms (relics): 20 families x 8 materials = 160. The interpreter in
 // state.js fires them on their trigger with their scaled amount.
 // ---------------------------------------------------------------------------
 
@@ -296,28 +348,34 @@ const CHARM_FAMILIES = [
   ['combatStart', 'draw', 1, 'Combat start: draw {n} extra.'],
   ['brineTick', 'brineBonus', 1, 'BRINED ticks +{n} harder.'],
   ['bossKill', 'maxHp', 6, 'Slay a boss: +{n} max HP.'],
+  ['floodResolve', 'ward', 5, 'Your FLOOD card resolves: +{n} WARD.'],
+  ['turnStart', 'current', 1, 'Turn start: +{n} CURRENT.'],
+  ['queueFlood', 'ward', 4, 'Queue a FLOOD card: +{n} WARD.'],
+  ['roomEnter', 'gold', 10, 'Enter a room: +{n} gold.'],
 ];
 const CHARM_MATERIALS = [
-  ['Brass', 1], ['Coral', 2], ['Pearl', 3], ['Stormglass', 4],
+  ['Brass', 1], ['Copper', 1.25], ['Coral', 1.5], ['Shell', 1.75],
+  ['Pearl', 2], ['Amber', 2.5], ['Stormglass', 3], ['Moonstone', 4],
 ];
 const CHARM_NOUNS = ['Bell', 'Hook', 'Compass', 'Shell', 'Key', 'Lantern', 'Anchor', 'Pearl',
-  'Rope', 'Gull', 'Chart', 'Bottle', 'Crown', 'Net', 'Sail', 'Moon'];
+  'Rope', 'Gull', 'Chart', 'Bottle', 'Crown', 'Net', 'Sail', 'Moon',
+  'Tide', 'Lamp', 'Wave', 'Star'];
 
 export const CHARMS = [];
 CHARM_FAMILIES.forEach(([trigger, effect, base, text], famIdx) => {
-  CHARM_MATERIALS.forEach(([material, tier], matIdx) => {
-    const amount = base * tier;
+  CHARM_MATERIALS.forEach(([material, factor], matIdx) => {
+    const amount = Math.max(1, Math.round(base * factor));
     CHARMS.push({
-      id: famIdx * 4 + matIdx,
+      id: famIdx * 8 + matIdx,
       name: (material + ' ' + CHARM_NOUNS[famIdx]).toUpperCase(),
       trigger, effect, amount,
       text: text.replace('{n}', amount),
-      rarity: tier >= 4 ? 'r' : tier >= 2 ? 'u' : 'c',
+      rarity: factor >= 3 ? 'r' : factor >= 1.75 ? 'u' : 'c',
     });
   });
 });
 
-// Bottled tides (potions): 8 effects x 3 strengths = 24.
+// Bottled tides (potions): 12 effects x 3 strengths = 36.
 const BOTTLE_EFFECTS = [
   ['heal', 'Mending Tide', 8, 'Heal {n}.'],
   ['ward', 'Breakwater Tide', 10, 'Gain {n} WARD.'],
@@ -327,6 +385,10 @@ const BOTTLE_EFFECTS = [
   ['brineAll', 'Brine Tide', 4, 'ALL foes gain {n} BRINED.'],
   ['exposeAll', 'Flare Tide', 2, 'ALL foes gain {n} EXPOSED.'],
   ['current', 'Current Tide', 2, '+{n} CURRENT this combat.'],
+  ['delayAll', 'Slack Tide', 1, 'Delay ALL strikes +{n} phase.'],
+  ['weakenAll', 'Dampening Tide', 2, 'ALL foes deal -{n} DMG.'],
+  ['gold', 'Salvage Tide', 25, 'Gain {n} gold.'],
+  ['brine', 'Brine Bomb', 9, 'Target gains {n} BRINED.'],
 ];
 export const BOTTLES = [];
 BOTTLE_EFFECTS.forEach(([effect, name, base, text]) => {
@@ -341,7 +403,7 @@ BOTTLE_EFFECTS.forEach(([effect, name, base, text]) => {
   });
 });
 
-// Events: 12 per act = 36. Outcome keys read by state.js.
+// Events: 32 per act = 96. Outcome keys read by state.js.
 const EVENT_ROWS = [
   ['The Sunken Chapel', 'Bells toll under the water. Something glints in the nave.',
     [['Dive for it', { gold: 60, hp: -8 }], ['Ring the bell', { relic: 1 }], ['Sail on', {}]]],
@@ -367,13 +429,53 @@ const EVENT_ROWS = [
     [['Read your chapter', { remove: 1 }], ['Take a tide chart', { card: 1 }]]],
   ['Storm Debris', 'A mast, a chest, a very patient crab.',
     [['Fight the crab for it', { gold: 65, hp: -7 }], ['Let it keep the chest', { heal: 5 }]]],
+  ['The Glass Reef', 'A reef of bottles, each holding a bottled tide.',
+    [['Take one', { bottle: 1 }], ['Take two, carefully', { bottle: 1, hp: -5 }], ['Leave them', {}]]],
+  ['A Drowned Orchestra', 'Instruments play themselves, badly, in the swell.',
+    [['Conduct them', { card: 1 }], ['Steal the brass', { gold: 55 }]]],
+  ['The Salt Flats', 'White ground, black sky, your footprints fill with brine.',
+    [['Cross quickly', { hp: -6, gold: 50 }], ['Rest in the lee', { heal: 10 }]]],
+  ['Keeper of the Ninth Bell', 'An old keeper polishes a bell that never rings.',
+    [['Ask about the flood', { upgrade: 1 }], ['Buy his spare charm (60g)', { gold: -60, relic: 1 }]]],
+  ['The Whale Fall', 'A cathedral of ribs. Small lights move inside.',
+    [['Enter the ribs', { relic: 1, hp: -6 }], ['Take a rib bone', { gold: 40 }]]],
+  ['A Message in a Bottle', 'Your handwriting. Tomorrow\'s date. A warning.',
+    [['Heed it', { heal: 8 }], ['Burn it', { card: 1 }]]],
+  ['The Tidal Clock', 'A stone clock the sea winds twice a day.',
+    [['Set it forward', { upgrade: 1, hp: -4 }], ['Set it back', { heal: 14 }]]],
+  ['Drowned Vineyard', 'Kelp wine, aged under forty fathoms.',
+    [['Drink deep', { heal: 18, curse: 1 }], ['Sell the vintage', { gold: 80 }]]],
+  ['The Lantern Road', 'A row of lit lanterns crosses the water. No one lit them.',
+    [['Follow them', { card: 1, hp: -5 }], ['Take a lantern', { bottle: 1 }]]],
+  ['A Beached Leviathan', 'It breathes. Slowly. It is watching you decide.',
+    [['Free it', { maxHp: 6 }], ['Harvest ambergris', { gold: 95, hp: -9 }]]],
+  ['The Pearl Divers', 'Ghosts dive for pearls they cannot spend.',
+    [['Dive with them', { gold: 70, hp: -8 }], ['Trade stories', { heal: 9 }]]],
+  ['Salt Statue Garden', 'Keepers who held too long, mid-pose.',
+    [['Study their stance', { upgrade: 1 }], ['Chip a souvenir', { gold: 35, curse: 1 }]]],
+  ['The Undertow Market', 'Stalls on rafts. Prices in memories.',
+    [['Trade a memory', { remove: 1, relic: 1 }], ['Trade gold instead (50g)', { gold: -50, card: 1 }]]],
+  ['A Storm in a Jar', 'It rattles. It wants out. It might owe you.',
+    [['Open it', { card: 1, hp: -7 }], ['Sell it sealed', { gold: 60 }]]],
+  ['The Drowned Post Office', 'Letters to the sea, sorted by depth.',
+    [['Deliver one', { heal: 12 }], ['Read the dead mail', { card: 1 }]]],
+  ['Kelp Cathedral', 'Green light through fronds. Something kneels.',
+    [['Kneel too', { maxHp: 4, heal: 6 }], ['Take the offering', { gold: 48 }]]],
+  ['The Last Ferry', 'The ferryman rows the drowned home. One seat free.',
+    [['Ride a mile', { heal: 16 }], ['Ask the fare', { gold: 44 }]]],
+  ['A Reef of Mirrors', 'Every mirror shows you one tide later.',
+    [['Look at the flood', { upgrade: 1, hp: -5 }], ['Look away', { heal: 7 }]]],
+  ['The Brine Oracle', 'She reads the foam. The foam reads back.',
+    [['Hear the prophecy', { card: 1 }], ['Pay for silence (40g)', { gold: -40, maxHp: 5 }]]],
+  ['Wreck of the Ninth Bell', 'The bell is gone. The rope still swings.',
+    [['Pull the rope', { relic: 1, hp: -6 }], ['Salvage the rigging', { gold: 52 }]]],
 ];
 export const EVENTS = [];
 for (let act = 0; act < 3; act++) {
   EVENT_ROWS.forEach(([name, text, choices], i) => {
     const scale = 1 + act * 0.5;
     EVENTS.push({
-      id: act * 12 + i,
+      id: act * 32 + i,
       act: act + 1,
       name: name.toUpperCase() + (act ? ' · ' + ['II', 'III'][act - 1] : ''),
       text,
@@ -408,8 +510,15 @@ export const COUNTS = {
   events: EVENTS.length,
   bottles: BOTTLES.length,
   keepers: KEEPERS.length,
-  rooms: 48,
+  rooms: 51,
 };
 
 export const VOLUME_STRIP =
-  '240 cards (720 tide-forms) · 64 tide-charms · 48 foes · 9 bosses · 36 events · 24 bottled tides · 3 keepers · 3 acts x 16 rooms';
+  '480 cards (1,440 tide-forms) · 160 tide-charms · 120 foes · 12 bosses · 96 events · 36 bottled tides · 3 keepers · 51 rooms a run';
+
+// Boxed stat tiles along the bottom of every shot (ROADWRIGHT grammar).
+export const VOLUME_TILES = [
+  ['480', 'CARDS'], ['1,440', 'TIDE-FORMS'], ['160', 'TIDE-CHARMS'],
+  ['120', 'FOES'], ['12', 'BOSSES'], ['96', 'EVENTS'],
+  ['36', 'BOTTLED TIDES'], ['3', 'KEEPERS'], ['51', 'ROOMS A RUN'],
+];

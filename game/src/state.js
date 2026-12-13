@@ -37,24 +37,24 @@ export function newRun(seed, keeperIdx = 0) {
   return run;
 }
 
-// 16 rooms deep per act (a run sails 16 nodes, boss last), branching chart.
+// 17 rooms deep per act (a run sails 17 nodes, boss last), branching chart.
 export function genMap(rng, act) {
-  const widths = [1, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 2, 3, 2, 1];
+  const widths = [1, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 2, 2, 1];
   const columns = [];
   let id = 0;
   widths.forEach((w, col) => {
     const nodes = [];
     for (let i = 0; i < w; i++) {
       let type = 'fight';
-      if (col === 15) type = 'boss';
+      if (col === 16) type = 'boss';
       else if (col === 0) type = 'fight';
-      else if (col === 14) type = rng.pick(['rest', 'shop']);
+      else if (col === 15) type = rng.pick(['rest', 'shop']);
       else type = rng.weighted([['fight', 46], ['elite', 14], ['event', 20], ['shop', 8], ['rest', 7], ['forge', 5]]);
       nodes.push({ id: id++, col, row: i, type, next: [] });
     }
     columns.push(nodes);
   });
-  for (let col = 0; col < 15; col++) {
+  for (let col = 0; col < 16; col++) {
     for (const node of columns[col]) {
       const targets = columns[col + 1];
       const sorted = targets.slice().sort((a, b) =>
@@ -99,6 +99,22 @@ export function rollIntent(run, foe) {
   foe.delayShift = 0;
   foe.intent = { kind, phase: strikePhase, amount: amount + (kind === 'strike' ? foe.current - foe.weaken : 0) };
   return foe.intent;
+}
+
+// What the foe will do NEXT turn, previewed from its pattern without
+// mutating state — the NEXT/THEN line under every foe. Mirrors rollIntent's
+// adjustments (delay shift, boss phase-II overrides, current/weaken).
+export function previewIntent(foe) {
+  const pattern = foe.def.pattern;
+  const [kind, phase, amount] = pattern[foe.patternIdx % pattern.length];
+  let strikePhase = phase;
+  if (kind === 'strike') {
+    strikePhase = Math.min(2, phase + foe.delayShift);
+    if (foe.isBoss && foe.phase2 && foe.def.name.includes('DROWNED KING')) strikePhase = 1;
+    if (foe.isBoss && foe.phase2 && foe.def.name.includes('FLOOD ITSELF')) strikePhase = 0;
+    if (foe.isBoss && foe.phase2 && foe.def.name.includes('BELLKEEPER')) strikePhase = Math.max(0, strikePhase - 1);
+  }
+  return { kind, phase: strikePhase, amount: amount + (kind === 'strike' ? foe.current - foe.weaken : 0) };
 }
 
 export function startCombat(run, nodeType) {
@@ -514,6 +530,10 @@ export function useBottle(run, idx) {
   else if (bottle.effect === 'brineAll') for (const f of c.foes) f.brine += bottle.amount;
   else if (bottle.effect === 'exposeAll') for (const f of c.foes) f.expose += bottle.amount;
   else if (bottle.effect === 'current') c.current += bottle.amount;
+  else if (bottle.effect === 'delayAll') for (const f of c.foes) if (f.hp > 0) f.delayShift += bottle.amount;
+  else if (bottle.effect === 'weakenAll') for (const f of c.foes) if (f.hp > 0) f.weaken += bottle.amount;
+  else if (bottle.effect === 'gold') run.gold += bottle.amount;
+  else if (bottle.effect === 'brine' && target) target.brine += bottle.amount;
   checkCombatEnd(run);
   return true;
 }

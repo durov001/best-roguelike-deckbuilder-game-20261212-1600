@@ -3,8 +3,8 @@
 // is real game state. Hit regions are registered per frame for input.js.
 
 import { PAL, drawScene, drawKeeper, drawCreature, drawMotif, vignette } from './art.js';
-import { PHASES, SUITS, VOLUME_STRIP, cardHeadline, cardEffectText } from './data.js';
-import { cardOf, computePlan, planText, phaseMult, runScore, runGrade } from './state.js';
+import { PHASES, SUITS, VOLUME_TILES, cardHeadline, cardEffectText } from './data.js';
+import { cardOf, computePlan, planText, phaseMult, runScore, runGrade, previewIntent } from './state.js';
 
 export const W = 1280;
 export const H = 800;
@@ -35,6 +35,11 @@ function panel(ctx, x, y, w, h, fill = PAL.cream, stroke = PAL.goldDeep) {
   rr(ctx, x, y, w, h, 10);
   ctx.strokeStyle = stroke;
   ctx.lineWidth = 2;
+  ctx.stroke();
+  // inner gold rule — ledger trim on every panel
+  rr(ctx, x + 3.5, y + 3.5, w - 7, h - 7, 8);
+  ctx.strokeStyle = 'rgba(232,182,76,0.45)';
+  ctx.lineWidth = 1.2;
   ctx.stroke();
 }
 
@@ -108,12 +113,12 @@ export function drawCard(ctx, inst, x, y, w, h, opts = {}) {
   ctx.fill();
   ctx.shadowColor = 'transparent';
   rr(ctx, x, y, w, h, 12);
-  ctx.strokeStyle = opts.selected ? PAL.gold : suit.color;
-  ctx.lineWidth = opts.selected ? 4 : 2.5;
+  ctx.strokeStyle = opts.selected ? PAL.gold : card.gilded ? PAL.goldDeep : suit.color;
+  ctx.lineWidth = opts.selected ? 4 : card.gilded ? 3.5 : 2.5;
   ctx.stroke();
   rr(ctx, x + 5, y + 5, w - 10, h - 10, 9);
-  ctx.strokeStyle = 'rgba(16,38,59,0.25)';
-  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = card.gilded ? 'rgba(201,143,46,0.75)' : 'rgba(16,38,59,0.25)';
+  ctx.lineWidth = card.gilded ? 1.8 : 1.2;
   ctx.stroke();
 
   // cost orb
@@ -139,15 +144,15 @@ export function drawCard(ctx, inst, x, y, w, h, opts = {}) {
   // name
   let nameSize = 17;
   ctx.font = '900 ' + nameSize + 'px ' + SANS;
-  while (ctx.measureText(card.name).width > w - 16 && nameSize > 11) {
+  while (ctx.measureText(card.name).width > w - 30 && nameSize > 11) {
     nameSize -= 1;
     ctx.font = '900 ' + nameSize + 'px ' + SANS;
   }
   const u = h / 222; // interior layout unit
-  text(ctx, card.name + (inst.upgraded ? ' +' : ''), x + w / 2, y + 40 * u, nameSize, PAL.ink, 'center', SANS, '900');
+  text(ctx, card.name + (inst.upgraded ? ' +' : ''), x + w / 2, y + 41 * u, nameSize, PAL.ink, 'center', SANS, '900');
 
   // art window
-  const ax = x + 12, ay = y + 52 * u, aw = w - 24, ah = 60 * u;
+  const ax = x + 12, ay = y + 50 * u, aw = w - 24, ah = 50 * u;
   rr(ctx, ax, ay, aw, ah, 7);
   const artBg = ctx.createLinearGradient(ax, ay, ax, ay + ah);
   artBg.addColorStop(0, '#1d4a63');
@@ -173,30 +178,74 @@ export function drawCard(ctx, inst, x, y, w, h, opts = {}) {
   ctx.strokeStyle = 'rgba(16,38,59,0.5)';
   ctx.lineWidth = 1.5;
   ctx.stroke();
+  // keyword + gilded chips ride on the art window corners
+  if (card.keywords.length) {
+    const kw = card.keywords.join(' · ');
+    ctx.font = '800 10px ' + SANS;
+    const kwW = ctx.measureText(kw).width + 12;
+    rr(ctx, ax + 4, ay + ah - 19, kwW, 15, 5);
+    ctx.fillStyle = 'rgba(6,18,30,0.85)';
+    ctx.fill();
+    text(ctx, kw, ax + 4 + kwW / 2, ay + ah - 11, 10, PAL.cream, 'center', SANS, '800');
+  }
+  if (card.gilded) {
+    rr(ctx, ax + aw - 52, ay + 4, 48, 15, 5);
+    ctx.fillStyle = PAL.goldDeep;
+    ctx.fill();
+    text(ctx, 'GILDED', ax + aw - 28, ay + 12, 10, '#fff', 'center', SANS, '900');
+  }
 
   // headline number at the queued phase
   const head = cardHeadline(card, phase, inst.upgraded);
   const headColor = head.kind === 'ward' || head.kind === 'heal' ? PAL.seafoamDim
     : head.kind === 'power' ? PAL.goldDeep : PAL.coral;
-  text(ctx, head.label, x + w / 2, y + 120 * u, 26, headColor, 'center', SANS, '900');
+  text(ctx, head.label, x + w / 2, y + 116 * u, 26, headColor, 'center', SANS, '900');
   if (phase !== 0) {
     text(ctx, PHASES[phase].name + ' x' + (opts.mult ?? PHASES[phase].mult),
-      x + w / 2, y + 141 * u, 12, suit.color, 'center', SANS, '800');
+      x + w / 2, y + 134 * u, 12, suit.color, 'center', SANS, '800');
   }
 
   // effect text + rider
-  wrap(ctx, cardEffectText(card), x + w / 2, y + 157 * u, w - 22, 12.5, PAL.inkSoft, 15);
+  wrap(ctx, cardEffectText(card), x + w / 2, y + 148 * u, w - 20, 11.5, PAL.inkSoft, 13.5);
 
-  // tide-form footer: the three numbers
-  const forms = [0, 1, 2].map((p) => cardHeadline(card, p, inst.upgraded).label.replace(/ (DMG|WARD|HEAL|BRINED)/, ''));
-  const fy = y + h - 32;
-  rr(ctx, x + 6, fy, w - 12, 24, 8);
-  ctx.fillStyle = 'rgba(16,38,59,0.16)';
+  // footer: twist line tying the card to the flood, then the three
+  // tide-form numbers in phase-tinted cells — legible, never clipped
+  const forms = [0, 1, 2].map((p) => cardHeadline(card, p, inst.upgraded));
+  const flood = forms[2];
+  const twist = flood.kind === 'power' ? 'POWER — LASTS THE COMBAT'
+    : flood.kind === 'draw' || flood.kind === 'current' ? 'SAME AT EVERY TIDE'
+    : 'HOLD FOR FLOOD → ' + flood.label;
+  const fy = y + h - 42;
+  rr(ctx, x + 6, fy, w - 12, 36, 8);
+  ctx.fillStyle = 'rgba(16,38,59,0.14)';
   ctx.fill();
-  text(ctx, 'EBB ' + forms[0] + ' → FLOW ' + forms[1] + ' → FLOOD ' + forms[2],
-    x + w / 2, fy + 13, 10, PAL.ink, 'center', SANS, '800');
-  if (card.keywords.length) {
-    text(ctx, card.keywords.join(' · '), x + w / 2, y + h - 44, 10.5, suit.color, 'center', SANS, '800');
+  ctx.strokeStyle = 'rgba(201,143,46,0.55)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  let twistSize = 13;
+  ctx.font = '900 ' + twistSize + 'px ' + SANS;
+  while (ctx.measureText(twist).width > w - 18 && twistSize > 9.5) {
+    twistSize -= 0.5;
+    ctx.font = '900 ' + twistSize + 'px ' + SANS;
+  }
+  text(ctx, twist, x + w / 2, fy + 10, twistSize, '#8a5a10', 'center', SANS, '900');
+  const cellW = (w - 16) / 3;
+  const cellFills = ['rgba(38,84,110,0.92)', 'rgba(18,96,90,0.92)', 'rgba(122,84,18,0.95)'];
+  for (let p = 0; p < 3; p++) {
+    const cx0 = x + 8 + p * cellW;
+    rr(ctx, cx0 + 1, fy + 18, cellW - 2, 15, 4);
+    ctx.fillStyle = cellFills[p];
+    ctx.fill();
+    const numMatch = forms[p].label.match(/\d+(?:x\d+)?/);
+    const num = numMatch ? numMatch[0] : '—';
+    const cellText = PHASES[p].name + ' ' + num;
+    let cellSize = 11;
+    ctx.font = '800 ' + cellSize + 'px ' + SANS;
+    while (ctx.measureText(cellText).width > cellW - 6 && cellSize > 8.5) {
+      cellSize -= 0.5;
+      ctx.font = '800 ' + cellSize + 'px ' + SANS;
+    }
+    text(ctx, cellText, cx0 + cellW / 2, fy + 26, cellSize, '#fff', 'center', SANS, '800');
   }
   ctx.restore();
 }
@@ -208,10 +257,10 @@ const SLOT_W = 264;
 
 function drawTopBar(ctx, run) {
   text(ctx, 'FLOODMARK', 24, 27, 31, PAL.gold, 'left', SERIF, '900');
-  const roomNo = (run.act - 1) * 16 + run.room;
-  text(ctx, 'ACT ' + run.act + '/3 · ROOM ' + roomNo + '/48', 26, 56, 16, PAL.cream, 'left', SANS, '800');
+  const roomNo = (run.act - 1) * 17 + run.room;
+  text(ctx, 'ACT ' + run.act + '/3 · ROOM ' + roomNo + '/51', 26, 56, 16, PAL.cream, 'left', SANS, '800');
   chip(ctx, run.gold + ' GOLD', 70, 86, 'rgba(16,38,59,0.85)', PAL.gold, 13.5);
-  chip(ctx, run.charms.length + '/64 CHARMS', 178, 86, 'rgba(16,38,59,0.85)', PAL.cream, 13.5);
+  chip(ctx, run.charms.length + '/160 CHARMS', 186, 86, 'rgba(16,38,59,0.85)', PAL.cream, 13.5);
   const boss = run.combat.foes.find((f) => f.isBoss);
   if (boss) {
     panel(ctx, W - 188, 12, 176, 64, 'rgba(16,38,59,0.88)', PAL.coral);
@@ -288,49 +337,108 @@ function intentLabel(foe) {
   return i.kind.toUpperCase();
 }
 
+// Short form for the NEXT/THEN line under each foe.
+function intentShort(i) {
+  if (!i) return '—';
+  if (i.kind === 'strike') return 'HIT ' + PHASES[i.phase].name + ' ' + Math.max(0, i.amount);
+  if (i.kind === 'ward') return 'WARD +' + i.amount;
+  if (i.kind === 'buff') return 'CURRENT +' + i.amount;
+  if (i.kind === 'brine') return 'BRINE ' + i.amount;
+  if (i.kind === 'weaken') return 'DAMPEN';
+  if (i.kind === 'summon') return 'SUMMON';
+  return i.kind.toUpperCase();
+}
+
+// NEXT (this turn) · THEN (next turn, from the foe's pattern) — two-step
+// intent read, ROADWRIGHT grammar, under every foe.
+function nextThenPill(ctx, foe, x, y) {
+  const next = 'NEXT ' + intentShort(foe.intent);
+  const then = 'THEN ' + intentShort(previewIntent(foe));
+  ctx.font = '800 11.5px ' + SANS;
+  const wNext = ctx.measureText(next).width;
+  const wThen = ctx.measureText(then).width;
+  const w = wNext + wThen + 28;
+  rr(ctx, x - w / 2, y - 11, w, 22, 11);
+  ctx.fillStyle = 'rgba(6,18,30,0.88)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(232,182,76,0.6)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  text(ctx, next, x - w / 2 + 9, y + 1, 11.5, '#ffb59d', 'left', SANS, '800');
+  text(ctx, '·', x - w / 2 + 9 + wNext + 5, y + 1, 11.5, PAL.creamDim, 'left', SANS, '800');
+  text(ctx, then, x - w / 2 + 9 + wNext + 15, y + 1, 11.5, '#9fe8d8', 'left', SANS, '800');
+}
+
+const KIND_HEIGHT = {
+  crab: 1.6, hermit: 1.6, jelly: 1.95, angler: 2.05, shark: 1.65, whale: 1.65,
+  eel: 1.65, serpent: 1.65, drowned: 2.5, siren: 2.1, squid: 2.15,
+  turtle: 1.45, barnacle: 1.45, ray: 1.55, urchin: 1.7, gull: 1.8,
+};
+
 function drawCombatScene(ctx, run, ui, t) {
   const c = run.combat;
   drawScene(ctx, W, H, run.act, t);
-  const groundY = 498;
+  const groundY = 494;
+  const chipsLater = []; // intent/status chips draw after the tide strip
   // keeper
   drawKeeper(ctx, 168, groundY, 118, run.keeper.id);
   if (c.ward > 0) chip(ctx, 'WARD ' + c.ward, 168, groundY - 268, PAL.seafoamDim, '#fff', 15);
   if (c.current > 0) chip(ctx, 'CURRENT +' + c.current, 168, groundY - 302, '#3a6ea5', '#fff', 13);
   hpBar(ctx, 168, groundY + 2, 190, run.hp, run.maxHp, run.hp + ' / ' + run.maxHp + ' HP');
-  text(ctx, run.keeper.name, 168, groundY + 36, 14, PAL.cream, 'center', SANS, '900');
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.8)'; ctx.shadowBlur = 5;
+  text(ctx, run.keeper.name, 168, groundY + 34, 14, PAL.cream, 'center', SANS, '900');
+  ctx.restore();
+  const powerNames = [...c.powers].map((p) => p.toUpperCase());
+  const keeperLine = powerNames.length
+    ? 'POWER: ' + powerNames.join(' · ')
+    : 'WARD ' + c.ward + ' · OIL ' + c.oil + '/' + c.oilMax;
+  ctx.font = '800 12.5px ' + SANS;
+  const klW = ctx.measureText(keeperLine).width + 24;
+  rr(ctx, 168 - klW / 2, groundY + 43, klW, 21, 10);
+  ctx.fillStyle = 'rgba(6,18,30,0.88)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(232,182,76,0.6)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  text(ctx, keeperLine, 168, groundY + 54, 12.5, PAL.gold, 'center', SANS, '800');
 
   // foes: boss center, others right
   const alive = c.foes.map((foe, idx) => ({ foe, idx })).filter(({ foe }) => foe.hp > 0);
   const bossEntry = alive.find(({ foe }) => foe.isBoss);
   const others = alive.filter(({ foe }) => !foe.isBoss);
   const spots = [];
-  if (bossEntry) spots.push({ ...bossEntry, x: 620, s: 132 });
+  if (bossEntry) spots.push({ ...bossEntry, x: 600, s: 130 });
   const otherX = bossEntry ? [905, 1125] : [620, 905, 1125].slice(0, others.length);
   if (!bossEntry && others.length === 1) otherX[0] = 760;
   if (!bossEntry && others.length === 2) { otherX[0] = 640; otherX[1] = 980; }
-  others.forEach((entry, i) => spots.push({ ...entry, x: otherX[i] ?? 1125, s: 104 }));
-  for (const { foe, idx, x, s } of spots) {
+  others.forEach((entry, i) => spots.push({ ...entry, x: otherX[i] ?? 1125, s: 108, pillDx: others.length > 1 ? (i === 0 ? -12 : 12) : 0 }));
+  for (const { foe, idx, x, s, pillDx } of spots) {
     const isTarget = idx === c.targetIdx;
     if (foe.isBoss) {
       const glow = ctx.createRadialGradient(x, groundY - s, 20, x, groundY - s, s * 1.9);
-      glow.addColorStop(0, 'rgba(232,182,76,0.28)');
+      glow.addColorStop(0, 'rgba(232,182,76,0.3)');
       glow.addColorStop(1, 'rgba(232,182,76,0)');
       ctx.fillStyle = glow;
       ctx.fillRect(x - s * 2, groundY - s * 3, s * 4, s * 3.4);
     }
     drawCreature(ctx, foe.kind, x, groundY, s, run.act, foe.isBoss, t);
-    const topY = Math.max(198, groundY - s * (foe.isBoss ? 2.55 : 2.1));
-    chip(ctx, intentLabel(foe), x, topY, foe.intent && foe.intent.kind === 'strike' ? PAL.coral : '#2a5a74', '#fff', 14);
-    const statuses = [];
-    if (foe.brine > 0) statuses.push(['BRINED ' + foe.brine, '#2a9d8f']);
-    if (foe.expose > 0) statuses.push(['EXPOSED ' + foe.expose, '#b23a2e']);
-    if (foe.current > 0) statuses.push(['CURRENT +' + foe.current, '#3a6ea5']);
-    if (foe.weaken > 0) statuses.push(['WEAKENED ' + foe.weaken, '#5c6e7a']);
-    let sx = x - (statuses.length - 1) * 58;
-    for (const [label, color] of statuses) {
-      chip(ctx, label, sx, topY + 34, color, '#fff', 11.5);
-      sx += 116;
-    }
+    const heightF = KIND_HEIGHT[foe.kind] ?? 1.8;
+    const chipY = Math.max(206, groundY - s * heightF - 16);
+    const chipX = foe.isBoss ? x - 178 : x;
+    chipsLater.push(() => {
+      chip(ctx, intentLabel(foe), chipX, chipY,
+        foe.intent && foe.intent.kind === 'strike' ? PAL.coral : '#2a5a74', '#fff', 14);
+      const statuses = [];
+      if (foe.brine > 0) statuses.push(['BRINED ' + foe.brine, '#2a9d8f']);
+      if (foe.expose > 0) statuses.push(['EXPOSED ' + foe.expose, '#b23a2e']);
+      if (foe.current > 0) statuses.push(['CURRENT +' + foe.current, '#3a6ea5']);
+      if (foe.weaken > 0) statuses.push(['WEAKENED ' + foe.weaken, '#5c6e7a']);
+      let sx = chipX - (statuses.length - 1) * 58;
+      for (const [label, color] of statuses) {
+        chip(ctx, label, sx, chipY + 33, color, '#fff', 11.5);
+        sx += 116;
+      }
+    });
     if (isTarget) {
       ctx.strokeStyle = PAL.gold;
       ctx.lineWidth = 3;
@@ -342,8 +450,11 @@ function drawCombatScene(ctx, run, ui, t) {
     }
     hpBar(ctx, x, groundY + 2, foe.isBoss ? 250 : 190, foe.hp, foe.maxHp,
       foe.hp + ' / ' + foe.maxHp + ' HP' + (foe.ward > 0 ? ' · WARD ' + foe.ward : ''));
-    text(ctx, foe.name + (foe.phase2 ? ' · PHASE II' : ''), x, groundY + 36, foe.isBoss ? 16 : 14,
+    ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.8)'; ctx.shadowBlur = 5;
+    text(ctx, foe.name + (foe.phase2 ? ' · PHASE II' : ''), x, groundY + 34, foe.isBoss ? 16 : 14,
       PAL.cream, 'center', SANS, '900');
+    ctx.restore();
+    nextThenPill(ctx, foe, x + (pillDx || 0), groundY + 54);
     regions.push({ x: x - s, y: groundY - s * 2.1, w: s * 2, h: s * 2.2, action: 'target', idx });
   }
 
@@ -352,12 +463,14 @@ function drawCombatScene(ctx, run, ui, t) {
     const f = ui.flying;
     drawCard(ctx, f.inst, f.x, f.y, 168, 236, { phase: f.phase, angle: f.angle || -0.06, lift: true, mult: f.mult });
     if (f.burst) {
-      text(ctx, f.burst, f.x + 250, f.y + 60, 54, '#fff', 'center', SANS, '900');
-      ctx.strokeStyle = PAL.coral;
-      ctx.lineWidth = 3;
-      text(ctx, f.burst, f.x + 250, f.y + 60, 54, PAL.coral, 'center', SANS, '900');
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.65)';
+      ctx.shadowBlur = 8;
+      text(ctx, f.burst, f.x + 282, f.y + 88, 56, '#fff', 'center', SANS, '900');
+      ctx.restore();
+      text(ctx, f.burst, f.x + 282, f.y + 88, 56, PAL.coral, 'center', SANS, '900');
     }
-    if (f.burstSub) chip(ctx, f.burstSub, f.x + 250, f.y + 108, PAL.coral, '#fff', 16);
+    if (f.burstSub) chip(ctx, f.burstSub, f.x + 282, f.y + 138, PAL.coral, '#fff', 16);
   }
 
   // floating numbers
@@ -366,12 +479,13 @@ function drawCombatScene(ctx, run, ui, t) {
     text(ctx, fl.text, fl.x, fl.y - fl.age * 46, fl.size || 30, fl.color, 'center', SANS, '900');
     ctx.globalAlpha = 1;
   }
+  return chipsLater;
 }
 
 function drawHand(ctx, run, ui) {
   const c = run.combat;
   // energy orb + deck counts
-  const ox = 92, oy = 672;
+  const ox = 92, oy = 658;
   const orb = ctx.createRadialGradient(ox - 12, oy - 14, 6, ox, oy, 56);
   orb.addColorStop(0, '#f4cf7d');
   orb.addColorStop(1, PAL.goldDeep);
@@ -380,14 +494,18 @@ function drawHand(ctx, run, ui) {
   ctx.strokeStyle = 'rgba(90,60,10,0.85)';
   ctx.lineWidth = 3;
   ctx.stroke();
+  ctx.beginPath(); ctx.arc(ox, oy, 46, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255,246,220,0.55)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
   text(ctx, c.oil + '/' + c.oilMax, ox, oy - 8, 34, PAL.ink, 'center', SANS, '900');
   text(ctx, 'OIL', ox, oy + 20, 15, PAL.ink, 'center', SANS, '900');
-  text(ctx, 'DECK ' + run.deck.length + ' · DRAW ' + c.drawPile.length, ox, oy + 68, 14, PAL.cream, 'center', SANS, '800');
+  text(ctx, 'DECK ' + run.deck.length + ' · DRAW ' + c.drawPile.length, ox, oy + 66, 14, PAL.cream, 'center', SANS, '800');
   text(ctx, c.drawPile.length <= 5 ? 'RESHUFFLE SOON' : 'HAND ' + c.hand.length + ' · TURN ' + c.turn,
-    ox, oy + 88, 12, PAL.creamDim, 'center', SANS, '700');
+    ox, oy + 85, 12, PAL.creamDim, 'center', SANS, '700');
   // bottled tides
   run.bottles.forEach((bottle, i) => {
-    const bx = 34 + i * 52, by = 596;
+    const bx = 34 + i * 52, by = 580;
     rr(ctx, bx, by, 44, 44, 9);
     ctx.fillStyle = 'rgba(16,38,59,0.9)';
     ctx.fill();
@@ -397,53 +515,69 @@ function drawHand(ctx, run, ui) {
     drawMotif(ctx, 'bottle', bx + 22, by + 22, 34, 34, PAL.seafoam);
     regions.push({ x: bx, y: by, w: 44, h: 44, action: 'bottle', idx: i });
   });
-  if (run.bottles.length) text(ctx, 'BOTTLED TIDES', 92, 586, 11, PAL.creamDim, 'center', SANS, '800');
+  if (run.bottles.length) text(ctx, 'BOTTLED TIDES', 92, 570, 11, PAL.creamDim, 'center', SANS, '800');
 
   // hand cards
-  const cardW = 152, cardH = 222;
+  const cardW = 152, cardH = 196;
   const handW = c.hand.length * (cardW + 8) - 8;
   let hx = W / 2 - handW / 2 + 30;
   c.hand.forEach((inst, i) => {
     const selected = ui.selected === i;
-    const y = 768 - cardH - (selected ? 26 : 0);
+    const y = 758 - cardH - (selected ? 26 : 0);
     const affordable = cardOf(inst).cost <= c.oil;
     ctx.save();
     if (!affordable) ctx.globalAlpha = 0.55;
     drawCard(ctx, inst, hx, y, cardW, cardH, { phase: 2, selected, lift: selected });
     ctx.restore();
-    chip(ctx, String(i + 1), hx + 26, y + 66, 'rgba(16,38,59,0.85)', PAL.cream, 12);
+    chip(ctx, String(i + 1), hx + 26, y + 62, 'rgba(16,38,59,0.85)', PAL.cream, 12);
     regions.push({ x: hx, y, w: cardW, h: cardH, action: 'hand', idx: i });
     hx += cardW + 8;
   });
 
-  // discard/exhaust + buttons
+  // discard/exhaust + buttons stating consequences
   const bx = W - 204;
-  text(ctx, 'DISCARD ' + c.discard.length + ' · EXHAUST ' + c.exhaust.length, bx + 96, 606, 14, PAL.cream, 'center', SANS, '800');
+  text(ctx, 'DISCARD ' + c.discard.length + ' · EXHAUST ' + c.exhaust.length, bx + 96, 600, 14, PAL.cream, 'center', SANS, '800');
   const plan = computePlan(run);
-  panel(ctx, bx, 622, 192, 52, '#7a2e1d', PAL.coral);
-  text(ctx, 'HOLD FOR FLOOD [H]', bx + 96, 640, 15, '#fff', 'center', SANS, '900');
-  text(ctx, 'x3 = ' + plan.perPhase[2].dmg + ' DMG queued', bx + 96, 660, 12.5, '#ffd9a8', 'center', SANS, '700');
-  regions.push({ x: bx, y: 622, w: 192, h: 52, action: 'hold' });
-  panel(ctx, bx, 684, 192, 60, PAL.gold, PAL.goldDeep);
-  text(ctx, 'RELEASE TIDE [E]', bx + 96, 706, 18, PAL.ink, 'center', SANS, '900');
-  text(ctx, plan.totalDmg + ' DMG · take ' + plan.totalTaken, bx + 96, 730, 13, PAL.inkSoft, 'center', SANS, '800');
-  regions.push({ x: bx, y: 684, w: 192, h: 60, action: 'release' });
+  panel(ctx, bx, 614, 192, 52, '#7a2e1d', PAL.coral);
+  text(ctx, 'HOLD FOR FLOOD [H]', bx + 96, 632, 15, '#fff', 'center', SANS, '900');
+  text(ctx, 'x3 = ' + plan.perPhase[2].dmg + ' DMG queued', bx + 96, 652, 12.5, '#ffd9a8', 'center', SANS, '700');
+  regions.push({ x: bx, y: 614, w: 192, h: 52, action: 'hold' });
+  panel(ctx, bx, 674, 192, 66, PAL.gold, PAL.goldDeep);
+  text(ctx, 'RELEASE TIDE [E]', bx + 96, 698, 18, PAL.ink, 'center', SANS, '900');
+  text(ctx, plan.totalDmg + ' DMG · you take ' + plan.totalTaken, bx + 96, 722, 13, PAL.inkSoft, 'center', SANS, '800');
+  regions.push({ x: bx, y: 674, w: 192, h: 66, action: 'release' });
 }
 
 export function drawCombat(ctx, run, ui, t) {
   regions.length = 0;
-  drawCombatScene(ctx, run, ui, t);
+  const chipsLater = drawCombatScene(ctx, run, ui, t);
   drawTopBar(ctx, run);
   drawTideStrip(ctx, run, ui);
+  for (const draw of chipsLater) draw();
   drawHand(ctx, run, ui);
   vignette(ctx, W, H);
   volumeStrip(ctx);
 }
 
+// Boxed stat tiles along the bottom of every shot — the content volume as
+// ledger tiles, gold numbers on ink, like the winning covers.
 export function volumeStrip(ctx) {
-  ctx.fillStyle = 'rgba(6,18,30,0.92)';
-  ctx.fillRect(0, H - 26, W, 26);
-  text(ctx, VOLUME_STRIP, W / 2, H - 12, 15, PAL.cream, 'center', SANS, '800');
+  ctx.fillStyle = 'rgba(4,12,22,0.96)';
+  ctx.fillRect(0, H - 40, W, 40);
+  const tileW = 132, gap = 6;
+  const totalW = VOLUME_TILES.length * tileW + (VOLUME_TILES.length - 1) * gap;
+  let tx = (W - totalW) / 2;
+  for (const [num, label] of VOLUME_TILES) {
+    rr(ctx, tx, H - 37, tileW, 34, 6);
+    ctx.fillStyle = 'rgba(16,38,59,0.95)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(201,143,46,0.75)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    text(ctx, num, tx + tileW / 2, H - 25, 17, PAL.gold, 'center', SANS, '900');
+    text(ctx, label, tx + tileW / 2, H - 10, 9.5, PAL.creamDim, 'center', SANS, '800');
+    tx += tileW + gap;
+  }
 }
 
 // ------------------------------------------------------------------ screens
@@ -494,9 +628,9 @@ const NODE_STYLE = {
 export function drawMap(ctx, run, ui, t) {
   regions.length = 0;
   screenBg(ctx, run, t);
-  text(ctx, 'ACT ' + run.act + ' OF 3 · 48 ROOMS · CHART YOUR COURSE', 40, 52, 31, PAL.gold, 'left', SERIF, '900');
+  text(ctx, 'ACT ' + run.act + ' OF 3 · 51 ROOMS · CHART YOUR COURSE', 40, 52, 31, PAL.gold, 'left', SERIF, '900');
   text(ctx, 'HP ' + run.hp + '/' + run.maxHp + ' · ' + run.gold + ' GOLD · DECK ' + run.deck.length +
-    ' · CHARMS ' + run.charms.length + '/64', W - 40, 52, 17, PAL.cream, 'right', SANS, '800');
+    ' · CHARMS ' + run.charms.length + '/160', W - 40, 52, 17, PAL.cream, 'right', SANS, '800');
   panel(ctx, 60, 92, W - 120, 540, 'rgba(247,239,219,0.96)', PAL.goldDeep);
   // chart grid + compass rose
   ctx.strokeStyle = 'rgba(16,38,59,0.12)';
@@ -507,7 +641,7 @@ export function drawMap(ctx, run, ui, t) {
   text(ctx, ['THE SHALLOWS', 'THE DROWNED COAST', 'THE FLOOD ITSELF'][run.act - 1],
     110, 130, 22, PAL.inkSoft, 'left', SERIF, '700');
 
-  const colX = (col) => 118 + col * 70;
+  const colX = (col) => 104 + col * 66;
   const rowY = (node) => {
     const colNodes = run.map[node.col];
     return 372 + (node.row - (colNodes.length - 1) / 2) * 152;
@@ -548,7 +682,7 @@ export function drawMap(ctx, run, ui, t) {
     text(ctx, isHere ? 'YOU' : isVisited ? '✓' : label, x, y + 1, node.type === 'boss' ? 17 : 13,
       '#fff', 'center', SANS, '900');
     if (node.type === 'boss') {
-      text(ctx, 'ENDS THE ACT', Math.min(x, W - 150), y + r + 20, 13, PAL.ink, 'center', SANS, '800');
+      text(ctx, 'ENDS THE ACT', x - r - 12, y + 1, 12.5, PAL.ink, 'right', SANS, '800');
     }
     if (canSail) regions.push({ x: x - r - 8, y: y - r - 8, w: (r + 8) * 2, h: (r + 8) * 2, action: 'node', idx: node.id });
   }
@@ -590,7 +724,7 @@ export function drawDraft(ctx, run, ui, t) {
   text(ctx, 'DECK ' + run.deck.length + ' · SKIP FOR +15 GOLD [SPACE]', W / 2, 620, 18, PAL.cream, 'center', SANS, '900');
   regions.push({ x: W / 2 - 240, y: 592, w: 480, h: 54, action: 'skipDraft' });
   text(ctx, 'HP ' + run.hp + '/' + run.maxHp + ' · ' + run.gold + ' GOLD · ACT ' + run.act + ' · ROOM ' +
-    ((run.act - 1) * 16 + run.room) + '/48', W / 2, 690, 17, PAL.cream, 'center', SANS, '800');
+    ((run.act - 1) * 17 + run.room) + '/51', W / 2, 690, 17, PAL.cream, 'center', SANS, '800');
   vignette(ctx, W, H);
   volumeStrip(ctx);
 }
@@ -618,7 +752,7 @@ export function drawShop(ctx, run, ui, t) {
   regions.length = 0;
   screenBg(ctx, run, t);
   text(ctx, 'THE DROWNED MARKET', W / 2, 76, 42, PAL.gold, 'center', SERIF, '900');
-  text(ctx, run.gold + ' GOLD · DECK ' + run.deck.length + ' · CHARMS ' + run.charms.length + '/64',
+  text(ctx, run.gold + ' GOLD · DECK ' + run.deck.length + ' · CHARMS ' + run.charms.length + '/160',
     W / 2, 118, 19, PAL.cream, 'center', SANS, '800');
   run.shop.cards.forEach((offer, i) => {
     const x = 150 + i * 270, y = 160;
@@ -684,8 +818,8 @@ export function drawLedger(ctx, run, ui, t) {
   const won = run.over === 'won';
   text(ctx, won ? 'RUN WON — GRADE ' + runGrade(run) : 'THE TIDE TAKES THE LAMP',
     W / 2, 84, 52, PAL.gold, 'center', SERIF, '900');
-  text(ctx, won ? 'THE LIGHT HOLDS · ALL 3 ACTS & 48 ROOMS CLEARED'
-    : 'ACT ' + run.act + ' · ROOM ' + ((run.act - 1) * 16 + run.room) + ' OF 48 · THE SEA KEEPS THE REST',
+  text(ctx, won ? 'THE LIGHT HOLDS · ALL 3 ACTS & 51 ROOMS CLEARED'
+    : 'ACT ' + run.act + ' · ROOM ' + ((run.act - 1) * 17 + run.room) + ' OF 51 · THE SEA KEEPS THE REST',
     W / 2, 130, 19, PAL.cream, 'center', SANS, '800');
   // bosses beaten
   panel(ctx, 70, 170, 340, 430, 'rgba(16,38,59,0.92)', PAL.goldDeep);
@@ -693,17 +827,17 @@ export function drawLedger(ctx, run, ui, t) {
   run.stats.bosses.forEach((name, i) => {
     panel(ctx, 92, 232 + i * 86, 296, 72, 'rgba(247,239,219,0.1)', PAL.seafoamDim);
     text(ctx, 'ACT ' + (i + 1) + ': ' + name.replace('THE ', ''), 240, 258 + i * 86, 16, PAL.cream, 'center', SANS, '900');
-    text(ctx, 'CLEARED · 16 ROOMS', 240, 284 + i * 86, 13, PAL.seafoam, 'center', SANS, '800');
+    text(ctx, 'CLEARED · 17 ROOMS', 240, 284 + i * 86, 13, PAL.seafoam, 'center', SANS, '800');
   });
   text(ctx, run.keeper.name, 240, 566, 15, PAL.creamDim, 'center', SANS, '800');
   // run ledger
   panel(ctx, 440, 170, 400, 430, 'rgba(16,38,59,0.92)', PAL.goldDeep);
   text(ctx, 'RUN LEDGER', 640, 204, 19, PAL.gold, 'center', SANS, '900');
   const rows = [
-    ['ROOMS CLEARED', run.roomsCleared + ' / 48'],
+    ['ROOMS CLEARED', run.roomsCleared + ' / 51'],
     ['PEAK FLOOD x3', run.stats.peakFlood + ' DMG'],
     ['CARDS QUEUED', String(run.stats.cardsQueued)],
-    ['TIDE-CHARMS HELD', run.charms.length + ' / 64'],
+    ['TIDE-CHARMS HELD', run.charms.length + ' / 160'],
     ['FOES FELLED', String(run.stats.kills)],
     ['TOTAL DAMAGE DEALT', run.stats.dmg.toLocaleString('en-US')],
   ];
@@ -718,7 +852,7 @@ export function drawLedger(ctx, run, ui, t) {
   text(ctx, 'RUN SCORE  ' + runScore(run).toLocaleString('en-US') + ' PTS', 640, 538, 21, PAL.gold, 'center', SANS, '900');
   // final deck
   panel(ctx, 870, 170, 340, 430, 'rgba(16,38,59,0.92)', PAL.goldDeep);
-  text(ctx, 'FINAL DECK (' + run.deck.length + ') · ' + run.charms.length + ' / 64 CHARMS',
+  text(ctx, 'FINAL DECK (' + run.deck.length + ') · ' + run.charms.length + ' / 160 CHARMS',
     1040, 204, 16, PAL.gold, 'center', SANS, '900');
   const shown = run.deck.slice(0, 12);
   shown.forEach((inst, i) => {

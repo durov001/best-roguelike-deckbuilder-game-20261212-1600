@@ -9,7 +9,8 @@
 import { CARDS, CHARMS, BOSSES, FOES } from './data.js';
 import { newRun, startCombat, cardInst, mapNode } from './state.js';
 
-const card = (core, suit, upgraded = false) => cardInst(core * 3 + suit, upgraded);
+const card = (core, suit, upgraded = false, gilded = false) =>
+  cardInst(core * 3 + suit + (gilded ? 240 : 0), upgraded);
 const SALT = 0, STORM = 1, LANTERN = 2;
 
 function dressRun(run, { act, room, hp, maxHp, gold, deckSize, charmCount }) {
@@ -41,12 +42,15 @@ function coverShot(seed) {
   c.foes[0].maxHp = Math.round(king.hp * 1.15); c.foes[0].hp = 92; c.foes[0].phase2 = true;
   c.foes[0].brine = 2; c.foes[0].expose = 1;
   c.foes[0].intent = { kind: 'strike', phase: 1, amount: 15 };
+  c.foes[0].patternIdx = 1; // THEN: ward +20
   c.foes[1].def = crab; c.foes[1].name = crab.name; c.foes[1].kind = crab.kind;
   c.foes[1].maxHp = crab.hp; c.foes[1].hp = crab.hp; c.foes[1].ward = 6;
   c.foes[1].intent = { kind: 'ward', phase: 0, amount: 12 };
+  c.foes[1].patternIdx = 1; // THEN: strike FLOOD 25
   c.foes[2].def = jelly; c.foes[2].name = jelly.name; c.foes[2].kind = jelly.kind;
   c.foes[2].maxHp = jelly.hp; c.foes[2].hp = jelly.hp;
   c.foes[2].intent = { kind: 'ward', phase: 0, amount: 4 };
+  c.foes[2].patternIdx = 0; // THEN: brine FLOW 6
   c.targetIdx = 0;
   c.turn = 4;
   c.ward = 0;
@@ -59,7 +63,7 @@ function coverShot(seed) {
     card(8, LANTERN),    // Lantern Leviathan Bite: 26 x3 = 78 DMG
   ];
   c.hand = [
-    card(22, SALT),      // Salt Coral Spear
+    card(22, SALT, false, true), // Gilded Salt Coral Spear
     card(32, LANTERN),   // Lantern Breakwater
     card(7, STORM),      // Storm Squall
     card(15, SALT),      // Salt Drown
@@ -75,7 +79,7 @@ function coverShot(seed) {
     selected: -1,
     flying: {
       inst: c.queue[2], phase: 2, mult: 3,
-      x: 348, y: 252, angle: -0.05,
+      x: 292, y: 242, angle: -0.05,
       burst: '-78 DMG', burstSub: 'FLOOD x3',
     },
     floaters: [],
@@ -94,14 +98,16 @@ function proofsShot(seed) {
   c.foes[0].def = crab; c.foes[0].name = crab.name; c.foes[0].kind = crab.kind;
   c.foes[0].maxHp = crab.hp; c.foes[0].hp = 19;
   c.foes[0].intent = { kind: 'strike', phase: 2, amount: 11 };
+  c.foes[0].patternIdx = 1; // THEN: strike FLOW 9
   c.foes[1].def = eel; c.foes[1].name = eel.name; c.foes[1].kind = eel.kind;
   c.foes[1].maxHp = eel.hp; c.foes[1].hp = eel.hp; c.foes[1].brine = 3;
   c.foes[1].intent = { kind: 'strike', phase: 0, amount: 7 };
+  c.foes[1].patternIdx = 2; // THEN: gathers current +2
   c.targetIdx = 0;
   c.turn = 2;
   c.queue = [null, card(4, SALT), null]; // Salt Riptide queued on FLOW
   c.hand = [
-    card(0, LANTERN), card(32, STORM), card(22, SALT), card(53, LANTERN), card(7, STORM),
+    card(0, LANTERN), card(32, STORM), card(22, SALT, false, true), card(53, LANTERN), card(7, STORM),
   ];
   c.drawPile = run.deck.slice(0, 5);
   c.discard = run.deck.slice(5, 8);
@@ -131,7 +137,7 @@ function ledgerShot(seed) {
     { act: 3, room: 16, hp: 57, maxHp: 86, gold: 214, deckSize: 24, charmCount: 8 });
   run.screen = 'ledger';
   run.over = 'won';
-  run.roomsCleared = 48;
+  run.roomsCleared = 51;
   run.stats = {
     dmg: 2840, peakFlood: 96, kills: 61, cardsQueued: 214,
     bosses: ['THE DROWNED BELLKEEPER', 'THE DROWNED KING', 'THE LAST TIDE'], score: 0,
