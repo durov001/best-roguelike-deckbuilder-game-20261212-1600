@@ -29,7 +29,10 @@ export function newRun(seed, keeperIdx = 0) {
     act: 1, room: 0, roomsCleared: 0,
     screen: 'map', combat: null, draft: null, event: null, shop: null,
     map: null, nodeId: null, visited: [],
-    stats: { dmg: 0, peakFlood: 0, kills: 0, cardsQueued: 0, bosses: [], score: 0 },
+    stats: {
+      dmg: 0, peakFlood: 0, kills: 0, cardsQueued: 0, bosses: [], score: 0,
+      fights: 0, taken: 0, floodQueued: 0, roomTypes: {}, cardStats: {},
+    },
     over: null,
   };
   run.map = genMap(rng, 1);
@@ -119,6 +122,7 @@ export function previewIntent(foe) {
 
 export function startCombat(run, nodeType) {
   const rng = run.rng;
+  run.stats.fights++;
   let foes;
   if (nodeType === 'boss') {
     const boss = rng.pick(BOSSES.filter((b) => b.act === run.act));
@@ -219,6 +223,7 @@ export function queueCard(run, handIdx, phaseIdx) {
   c.hand.splice(handIdx, 1);
   c.queue[phaseIdx] = inst;
   run.stats.cardsQueued++;
+  if (phaseIdx === 2) run.stats.floodQueued++;
   if (phaseIdx === 2) {
     fireCharms(run, 'queueFlood');
     if (c.powers.has('moonbless')) heal(run, 3);
@@ -393,6 +398,10 @@ function resolveCard(run, inst, phaseIdx, fx) {
   }
   const exhausted = card.keywords.includes('EXHAUST') || card.type === 'power';
   (exhausted ? c.exhaust : c.discard).push(inst);
+  // per-card ledger for the run-won TOP CARD panel
+  const cs = run.stats.cardStats[card.id] || (run.stats.cardStats[card.id] = { played: 0, dmg: 0 });
+  cs.played++;
+  cs.dmg += headlineDmg;
   return headlineDmg;
 }
 
@@ -406,6 +415,7 @@ function foeAct(run, foe, fx) {
     c.ward -= blocked;
     const taken = incoming - blocked;
     run.hp -= taken;
+    run.stats.taken += taken;
     fx.push({ type: 'strike', foe, dmg: taken, blocked, phase: intent.phase });
     if (taken > 0) {
       fireCharms(run, 'hurt', foe);
@@ -419,6 +429,7 @@ function foeAct(run, foe, fx) {
     fx.push({ type: 'foeBuff', foe, amount: intent.amount });
   } else if (intent.kind === 'brine') {
     run.hp -= intent.amount;
+    run.stats.taken += intent.amount;
     fx.push({ type: 'brined', foe, dmg: intent.amount });
   } else if (intent.kind === 'weaken') {
     c.current = Math.max(0, c.current - intent.amount);
@@ -545,6 +556,7 @@ export function enterNode(run, nodeId) {
   run.nodeId = nodeId;
   run.visited.push(nodeId);
   run.room++;
+  run.stats.roomTypes[node.type] = (run.stats.roomTypes[node.type] || 0) + 1;
   fireCharms(run, 'roomEnter');
   if (node.type === 'fight' || node.type === 'elite' || node.type === 'boss') {
     startCombat(run, node.type);
@@ -578,6 +590,7 @@ export function afterCombat(run) {
       return rewards;
     }
     run.act++;
+    run.room = 0;
     run.map = genMap(run.rng, run.act);
     run.nodeId = run.map[0][0].id;
     run.visited = [];
@@ -611,6 +624,17 @@ export function applyEventChoice(run, choiceIdx) {
   run.roomsCleared++;
   if (run.hp <= 0) { run.over = 'lost'; run.screen = 'ledger'; }
   else run.screen = 'map';
+}
+
+// The run's hardest-working card, for the run-won TOP CARD panel.
+export function topCard(run) {
+  let best = null;
+  for (const [id, cs] of Object.entries(run.stats.cardStats || {})) {
+    if (!best || cs.dmg > best.dmg || (cs.dmg === best.dmg && cs.played > best.played)) {
+      best = { card: CARDS[Number(id)], played: cs.played, dmg: cs.dmg };
+    }
+  }
+  return best;
 }
 
 export function runScore(run) {

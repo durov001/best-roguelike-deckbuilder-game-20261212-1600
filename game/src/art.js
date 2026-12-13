@@ -79,7 +79,8 @@ function eye(ctx, x, y, r, glow) {
 
 // ------------------------------------------------------------------- scene
 
-export function drawScene(ctx, W, H, act, t) {
+export function drawScene(ctx, W, H, act, t, opts = {}) {
+  const minimal = opts.minimal; // sea + sky only, for map/codex screens
   // sky: deep navy to teal, warm dusk band at the horizon
   const sky = ctx.createLinearGradient(0, 0, 0, H * 0.66);
   sky.addColorStop(0, '#081426');
@@ -121,6 +122,7 @@ export function drawScene(ctx, W, H, act, t) {
     ctx.beginPath(); ctx.arc(mx + dx, my + dy, r, 0, Math.PI * 2); ctx.fill();
   }
 
+  if (!minimal) {
   // far coast ridge across the whole frame
   ctx.fillStyle = '#12283e';
   ctx.beginPath();
@@ -212,16 +214,41 @@ export function drawScene(ctx, W, H, act, t) {
   for (const [dx, dy] of [[-32, -100], [28, -82], [70, -8], [-62, -6]]) {
     ctx.beginPath(); ctx.arc(shx + dx, shy + dy, 3.2, 0, Math.PI * 2); ctx.fill();
   }
+  }
 
-  // sea with layered foam-crested wave bands
-  const sea = ctx.createLinearGradient(0, H * 0.62, 0, H);
+  // sea with layered foam-crested wave bands (rises to fill the chart
+  // screens, where the route sails over open water)
+  const seaTop = minimal ? H * 0.24 : H * 0.635;
+  const sea = ctx.createLinearGradient(0, seaTop, 0, H);
   sea.addColorStop(0, '#1d5675');
   sea.addColorStop(0.5, PAL.seaLight);
   sea.addColorStop(1, PAL.sea);
   ctx.fillStyle = sea;
-  ctx.fillRect(0, H * 0.635, W, H * 0.365);
-  for (let row = 0; row < 9; row++) {
-    const y = H * 0.65 + row * H * 0.04;
+  ctx.fillRect(0, seaTop, W, H - seaTop);
+  if (minimal) {
+    // darken the sea's top edge into the sky so no hard horizon band shows
+    const blend = ctx.createLinearGradient(0, seaTop - 30, 0, seaTop + 90);
+    blend.addColorStop(0, 'rgba(10,26,44,0.92)');
+    blend.addColorStop(1, 'rgba(10,26,44,0)');
+    ctx.fillStyle = blend;
+    ctx.fillRect(0, seaTop - 30, W, 120);
+    // distant islets with harbor lights, low in the frame
+    for (const [ix, iy, iw] of [[210, H * 0.86, 190], [560, H * 0.9, 260], [930, H * 0.855, 170]]) {
+      ctx.fillStyle = 'rgba(10,24,40,0.85)';
+      ctx.beginPath();
+      ctx.moveTo(ix - iw / 2, iy);
+      ctx.quadraticCurveTo(ix - iw * 0.2, iy - 26, ix, iy - 20);
+      ctx.quadraticCurveTo(ix + iw * 0.25, iy - 30, ix + iw / 2, iy);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(255,205,110,0.9)';
+      for (let li = 0; li < 4; li++) {
+        ctx.fillRect(ix - iw * 0.3 + li * iw * 0.18, iy - 14 - (li % 2) * 5, 3.4, 4.4);
+      }
+    }
+  }
+  const waveRows = minimal ? 14 : 9;
+  for (let row = 0; row < waveRows; row++) {
+    const y = seaTop + 12 + row * ((H - seaTop - 30) / waveRows);
     ctx.strokeStyle = 'rgba(158,216,192,' + (0.5 - row * 0.04).toFixed(2) + ')';
     ctx.lineWidth = 2.4;
     ctx.beginPath();
@@ -241,11 +268,12 @@ export function drawScene(ctx, W, H, act, t) {
   // moon glitter path
   ctx.fillStyle = 'rgba(247,239,219,0.32)';
   for (let i = 0; i < 30; i++) {
-    const gy = H * 0.645 + i * 8;
+    const gy = seaTop + 8 + i * ((H - seaTop - 20) / 30);
     const gw = 9 + (i % 5) * 8;
     ctx.fillRect(mx - gw / 2 + Math.sin(i * 2.3 + t) * 18, gy, gw, 2.6);
   }
 
+  if (!minimal) {
   // rocky shore platform the fight stands on: top edge at the fighters' feet
   const rock = ctx.createLinearGradient(0, H * 0.6, 0, H * 0.88);
   rock.addColorStop(0, '#3d5875');
@@ -325,6 +353,7 @@ export function drawScene(ctx, W, H, act, t) {
   ctx.fillRect(bx - 10, by - 41, 20, 4);
   ctx.fillStyle = grad(ctx, bx, by - 40, 30, 'rgba(255,214,120,0.55)', 'rgba(255,214,120,0)');
   ctx.fillRect(bx - 32, by - 72, 64, 64);
+  }
 
   // foreground reeds framing the edges
   ctx.strokeStyle = 'rgba(8,22,36,0.9)';
@@ -341,6 +370,7 @@ export function drawScene(ctx, W, H, act, t) {
     ctx.beginPath(); ctx.ellipse(rx + (i % 3 - 1) * 14, H * 0.86 - rh - 8, 4, 12, 0.2, 0, Math.PI * 2); ctx.fill();
   }
 
+  if (!minimal) {
   // lantern posts framing the fight, warm pools of light
   for (const px of [26, W - 26]) {
     ctx.fillStyle = grad(ctx, px, H * 0.42, 120, 'rgba(255,205,110,0.34)', 'rgba(255,205,110,0)');
@@ -356,6 +386,54 @@ export function drawScene(ctx, W, H, act, t) {
     ctx.beginPath();
     ctx.moveTo(px - 14, H * 0.4 - 26); ctx.lineTo(px, H * 0.4 - 40); ctx.lineTo(px + 14, H * 0.4 - 26);
     ctx.closePath(); ctx.fill();
+  }
+  }
+
+  // gulls riding the dusk wind, dark silhouettes with pale bellies
+  ctx.lineCap = 'round';
+  for (const [gx, gy, gs, flap] of [[210, 150, 15, 0.4], [330, 118, 11, 1.2], [905, 96, 13, 2.1],
+    [1010, 140, 10, 0.9], [560, 88, 9, 1.7], [720, 130, 12, 2.8]]) {
+    const lift = Math.sin(t * 2.2 + flap * 3) * gs * 0.22;
+    ctx.strokeStyle = 'rgba(10,24,40,0.85)';
+    ctx.lineWidth = gs * 0.22;
+    ctx.beginPath();
+    ctx.moveTo(gx - gs, gy - lift);
+    ctx.quadraticCurveTo(gx - gs * 0.4, gy - gs * 0.42 - lift, gx, gy);
+    ctx.quadraticCurveTo(gx + gs * 0.4, gy - gs * 0.42 - lift, gx + gs, gy - lift);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(247,239,219,0.5)';
+    ctx.lineWidth = gs * 0.1;
+    ctx.beginPath();
+    ctx.moveTo(gx - gs * 0.7, gy - lift + gs * 0.12);
+    ctx.quadraticCurveTo(gx, gy - gs * 0.28 - lift, gx + gs * 0.7, gy - lift + gs * 0.12);
+    ctx.stroke();
+  }
+
+  if (!minimal) {
+  // glowing tide channels winding across the rock platform — the flood
+  // writes its route in seafoam light, brighter toward the sea edge
+  for (let ch = 0; ch < 4; ch++) {
+    const yBase = H * (0.665 + ch * 0.045);
+    ctx.strokeStyle = 'rgba(62,198,184,' + (0.34 - ch * 0.05).toFixed(2) + ')';
+    ctx.lineWidth = 5.5 - ch * 0.8;
+    ctx.beginPath();
+    for (let x = W * 0.05; x <= W * 0.97; x += 22) {
+      const yy = yBase + Math.sin(x * 0.008 + ch * 2.4 + t * 0.5) * 7
+        + Math.sin(x * 0.021 - ch) * 3;
+      if (x === W * 0.05) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(220,255,248,0.4)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  }
+  // foam lace along the platform's sea edge
+  ctx.fillStyle = 'rgba(247,239,219,0.55)';
+  for (let i = 0; i < 42; i++) {
+    const fx = W * 0.03 + ((i * 173) % (W * 0.94));
+    const fy = H * 0.845 + Math.sin(fx * 0.01 + t * 0.8) * 5 + (i % 3) * 4;
+    ctx.beginPath(); ctx.ellipse(fx, fy, 9 + (i % 4) * 5, 2.6, 0, 0, Math.PI * 2); ctx.fill();
+  }
   }
 
   // faint diagonal rain
@@ -1238,6 +1316,24 @@ export function drawMotif(ctx, motif, x, y, w, h, suitColor) {
       ctx.beginPath(); ctx.arc(0, s * 0.05, s * 0.24, 0, Math.PI * 2); ctx.stroke();
       ctx.beginPath(); ctx.arc(-s * 0.08, -s * 0.03, s * 0.07, 0, Math.PI * 2); ctx.fill();
       wave(s * 0.42, s * 0.06);
+      break;
+    case 'hammer':
+      ctx.beginPath(); ctx.moveTo(-s * 0.3, s * 0.45); ctx.lineTo(s * 0.18, -s * 0.05); ctx.stroke();
+      ctx.save();
+      ctx.translate(s * 0.22, -s * 0.16); ctx.rotate(-0.7);
+      ctx.fillRect(-s * 0.34, -s * 0.14, s * 0.68, s * 0.28);
+      ctx.restore();
+      break;
+    case 'coin':
+      ctx.beginPath(); ctx.arc(0, 0, s * 0.34, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, s * 0.2, 0, Math.PI * 2); ctx.stroke();
+      break;
+    case 'flame':
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.48);
+      ctx.bezierCurveTo(s * 0.34, -s * 0.1, s * 0.3, s * 0.3, 0, s * 0.44);
+      ctx.bezierCurveTo(-s * 0.3, s * 0.3, -s * 0.34, -s * 0.1, 0, -s * 0.48);
+      ctx.fill();
       break;
     default:
       wave(-s * 0.1, s * 0.12); wave(s * 0.2, s * 0.1);

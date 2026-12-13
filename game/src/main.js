@@ -9,7 +9,7 @@ import {
 import { CARDS } from './data.js';
 import {
   W, H, regions, drawCombat, drawTitle, drawMap, drawDraft, drawEvent,
-  drawShop, drawRestForge, drawLedger,
+  drawShop, drawRestForge, drawLedger, drawCodex, CODEX_TABS, CODEX_FILTERS, codexList,
 } from './render.js';
 import { stageShot } from './shots.js';
 import { sfx, setMuted, isMuted } from './audio.js';
@@ -21,7 +21,11 @@ const shotName = params.get('shot');
 const seed = Number(params.get('seed')) || Math.floor(Math.random() * 90000) + 10000;
 
 let run;
-let ui = { selected: -1, hover: -1, keeperIdx: 0, flying: null, floaters: [] };
+let ui = {
+  selected: -1, hover: -1, keeperIdx: 0, flying: null, floaters: [],
+  codex: { tab: 'cards', page: 0, filter: 'ALL', selected: 0 },
+  codexOpen: false, mapOverlay: false,
+};
 let screen = 'title';
 
 if (shotName) {
@@ -29,7 +33,7 @@ if (shotName) {
   run = staged.run;
   ui = { ...ui, ...staged.ui };
   screen = run.screen === 'combat' ? 'combat' : run.screen;
-  if (shotName === 'cover' || shotName === 'proofs') screen = 'combat';
+  if (shotName === 'cover' || shotName === 'codex') screen = 'combat';
   draw(2.4); // one frozen frame for the screenshot
 } else {
   run = newRun(seed, 0);
@@ -37,6 +41,8 @@ if (shotName) {
 }
 
 function draw(t) {
+  if (ui.codexOpen) { drawCodex(ctx, run, ui, t); return; }
+  if (ui.mapOverlay) { drawMap(ctx, run, ui, t, true); return; }
   if (screen === 'title') drawTitle(ctx, run, ui, t);
   else if (screen === 'combat') drawCombat(ctx, run, ui, t);
   else if (screen === 'map') drawMap(ctx, run, ui, t);
@@ -250,6 +256,25 @@ function act(action, data) {
     run = newRun(run.seed, ui.keeperIdx);
     screen = 'map';
     sfx.draft();
+  } else if (action === 'openMap') {
+    ui.mapOverlay = true;
+    sfx.click();
+  } else if (action === 'openCodex') {
+    ui.codexOpen = true;
+    sfx.click();
+  } else if (action === 'codexTab') {
+    ui.codex.tab = data.idx;
+    ui.codex.page = 0;
+    ui.codex.selected = 0;
+    sfx.click();
+  } else if (action === 'codexFilter') {
+    ui.codex.filter = data.idx;
+    ui.codex.page = 0;
+    ui.codex.selected = 0;
+    sfx.click();
+  } else if (action === 'codexPick') {
+    ui.codex.selected = data.idx;
+    sfx.click();
   }
 }
 
@@ -290,7 +315,38 @@ canvas.addEventListener('mousemove', (event) => {
 window.addEventListener('keydown', (event) => {
   if (shotName) return;
   const key = event.key.toLowerCase();
-  if (key === 'm') { setMuted(!isMuted()); return; }
+  if (key === 'u') { setMuted(!isMuted()); return; }
+  if (key === 'escape') {
+    if (ui.codexOpen) { ui.codexOpen = false; return; }
+    if (ui.mapOverlay) { ui.mapOverlay = false; return; }
+  }
+  if (key === 'c') { ui.codexOpen = !ui.codexOpen; ui.mapOverlay = false; sfx.click(); return; }
+  if (ui.codexOpen) {
+    const list = codexList(ui);
+    const pages = Math.max(1, Math.ceil(list.length / 10));
+    if (key === 'arrowright') ui.codex.page = Math.min(pages - 1, ui.codex.page + 1);
+    else if (key === 'arrowleft') ui.codex.page = Math.max(0, ui.codex.page - 1);
+    else if (key === 'arrowdown' || key === 'arrowup') {
+      const idx = CODEX_TABS.findIndex(([id]) => id === ui.codex.tab);
+      const next = (idx + (key === 'arrowdown' ? 1 : CODEX_TABS.length - 1)) % CODEX_TABS.length;
+      ui.codex.tab = CODEX_TABS[next][0];
+      ui.codex.page = 0;
+      ui.codex.selected = 0;
+    } else if (key === 'f' && ui.codex.tab === 'cards') {
+      const idx = CODEX_FILTERS.indexOf(ui.codex.filter);
+      ui.codex.filter = CODEX_FILTERS[(idx + 1) % CODEX_FILTERS.length];
+      ui.codex.page = 0;
+      ui.codex.selected = 0;
+    }
+    sfx.click();
+    return;
+  }
+  if (key === 'm' && screen !== 'title' && screen !== 'map') {
+    ui.mapOverlay = !ui.mapOverlay;
+    sfx.click();
+    return;
+  }
+  if (ui.mapOverlay) return;
   if (screen === 'title' && (key === 'enter' || key === ' ')) { act('start', {}); return; }
   if (screen === 'ledger' && key === 'n') { act('newRun', {}); return; }
   if (screen === 'ledger' && key === 'r') { act('replay', {}); return; }
@@ -320,4 +376,4 @@ window.addEventListener('keydown', (event) => {
 });
 
 // exposed for headless verification
-window.__floodmark = { get run() { return run; }, CARDS };
+window.__floodmark = { get run() { return run; }, get ui() { return ui; }, CARDS };

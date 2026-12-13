@@ -3,8 +3,9 @@
 // is real game state. Hit regions are registered per frame for input.js.
 
 import { PAL, drawScene, drawKeeper, drawCreature, drawMotif, vignette } from './art.js';
-import { PHASES, SUITS, VOLUME_TILES, cardHeadline, cardEffectText } from './data.js';
-import { cardOf, computePlan, planText, phaseMult, runScore, runGrade, previewIntent } from './state.js';
+import { PHASES, SUITS, VOLUME_TILES, CARDS, CHARMS, FOES, BOSSES, EVENTS, BOTTLES,
+  SCALING, POWER_TEXT, cardHeadline, cardEffectText } from './data.js';
+import { cardOf, computePlan, planText, phaseMult, runScore, runGrade, previewIntent, topCard } from './state.js';
 
 export const W = 1280;
 export const H = 800;
@@ -144,8 +145,8 @@ export function drawCard(ctx, inst, x, y, w, h, opts = {}) {
   // name
   let nameSize = 17;
   ctx.font = '900 ' + nameSize + 'px ' + SANS;
-  while (ctx.measureText(card.name).width > w - 30 && nameSize > 11) {
-    nameSize -= 1;
+  while (ctx.measureText(card.name).width > w - 16 && nameSize > 9.5) {
+    nameSize -= 0.5;
     ctx.font = '900 ' + nameSize + 'px ' + SANS;
   }
   const u = h / 222; // interior layout unit
@@ -252,45 +253,134 @@ export function drawCard(ctx, inst, x, y, w, h, opts = {}) {
 
 // ------------------------------------------------------------------- combat
 
-const SLOT_X = [384, 664, 944];
-const SLOT_W = 264;
+const SLOT_X = [300, 640, 980];
+const SLOT_W = 320;
+
+// ROADWRIGHT-grammar top stat bar: name, HP, gold, act/room, deck, charms,
+// MAP [M] and CODEX [C] buttons — every number real run state.
+function statPill(ctx, label, x, y, color = PAL.cream) {
+  ctx.font = '800 15px ' + SANS;
+  const w = ctx.measureText(label).width + 26;
+  rr(ctx, x, y, w, 30, 8);
+  ctx.fillStyle = 'rgba(16,38,59,0.88)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(201,143,46,0.65)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  text(ctx, label, x + w / 2, y + 16, 15, color, 'center', SANS, '800');
+  return w;
+}
+
+function drawHeart(ctx, x, y, s, color) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(0, s * 0.85);
+  ctx.bezierCurveTo(-s * 1.15, s * 0.1, -s * 0.72, -s * 0.75, 0, -s * 0.28);
+  ctx.bezierCurveTo(s * 0.72, -s * 0.75, s * 1.15, s * 0.1, 0, s * 0.85);
+  ctx.fill();
+  ctx.restore();
+}
 
 function drawTopBar(ctx, run) {
-  text(ctx, 'FLOODMARK', 24, 27, 31, PAL.gold, 'left', SERIF, '900');
-  const roomNo = (run.act - 1) * 17 + run.room;
-  text(ctx, 'ACT ' + run.act + '/3 · ROOM ' + roomNo + '/51', 26, 56, 16, PAL.cream, 'left', SANS, '800');
-  chip(ctx, run.gold + ' GOLD', 70, 86, 'rgba(16,38,59,0.85)', PAL.gold, 13.5);
-  chip(ctx, run.charms.length + '/160 CHARMS', 186, 86, 'rgba(16,38,59,0.85)', PAL.cream, 13.5);
-  const boss = run.combat.foes.find((f) => f.isBoss);
-  if (boss) {
-    panel(ctx, W - 188, 12, 176, 64, 'rgba(16,38,59,0.88)', PAL.coral);
-    text(ctx, 'ACT ' + run.act + ' BOSS · ROOM ' + roomNo, W - 100, 31, 12, PAL.creamDim, 'center', SANS, '800');
-    let nameSize = 15;
-    ctx.font = '900 ' + nameSize + 'px ' + SANS;
-    while (ctx.measureText(boss.name).width > 164 && nameSize > 10) {
-      nameSize -= 1;
-      ctx.font = '900 ' + nameSize + 'px ' + SANS;
-    }
-    text(ctx, boss.name, W - 100, 55, nameSize, '#ffb59d', 'center', SANS, '900');
+  text(ctx, 'FLOODMARK', 24, 24, 26, PAL.gold, 'left', SERIF, '900');
+  const roomNo = (run.act - 1) * 17 + Math.max(1, run.room);
+  let x = 216;
+  const hpLabel = run.hp + '/' + run.maxHp;
+  ctx.font = '800 15px ' + SANS;
+  const hpW = ctx.measureText(hpLabel).width + 52;
+  rr(ctx, x, 8, hpW, 30, 8);
+  ctx.fillStyle = 'rgba(16,38,59,0.88)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(201,143,46,0.65)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  drawHeart(ctx, x + 19, 22, 9, '#e4572e');
+  text(ctx, hpLabel, x + 34 + ctx.measureText(hpLabel).width / 2, 24, 15, PAL.cream, 'center', SANS, '800');
+  x += hpW + 8;
+  x += statPill(ctx, 'GOLD ' + run.gold, x, 8, PAL.gold) + 8;
+  x += statPill(ctx, 'ACT ' + run.act + ' · ROOM ' + roomNo + ' OF 51', x, 8) + 8;
+  x += statPill(ctx, 'DECK ' + run.deck.length, x, 8) + 8;
+  x += statPill(ctx, 'CHARMS ' + run.charms.length, x, 8) + 8;
+  // MAP / CODEX buttons, right-aligned like the winning cover
+  for (const [label, action, bx] of [['MAP  [M]', 'openMap', W - 248], ['CODEX  [C]', 'openCodex', W - 128]]) {
+    rr(ctx, bx, 8, 112, 30, 8);
+    ctx.fillStyle = 'rgba(16,38,59,0.92)';
+    ctx.fill();
+    ctx.strokeStyle = PAL.goldDeep;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    text(ctx, label, bx + 56, 24, 14.5, PAL.cream, 'center', SANS, '900');
+    regions.push({ x: bx, y: 8, w: 112, h: 30, action });
   }
+}
+
+// Thesis banner: the dilemma in plain words, suit dots at both ends —
+// ROADWRIGHT's banner grammar carrying our tide-ladder twist.
+function drawThesisBanner(ctx) {
+  panel(ctx, 24, 46, 700, 60, 'rgba(10,26,44,0.92)', PAL.goldDeep);
+  for (const dx of [52, 696]) {
+    SUITS.forEach((suit, i) => {
+      ctx.fillStyle = suit.color;
+      ctx.beginPath();
+      ctx.arc(dx + (i % 2) * 13 - 6, 68 + Math.floor(i / 2) * 15, 4.6, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+  text(ctx, 'Queue a card for the FLOOD and it hits x3.', 374, 68, 21, PAL.cream, 'center', SANS, '900');
+  text(ctx, 'Play it early at x1 — or eat their marked strike.', 374, 92, 15.5, PAL.creamDim, 'center', SANS, '700');
+}
+
+// TIDE AHEAD payoff panel (ROAD AHEAD grammar): what resolves in each
+// phase this turn, computed from the queued cards, plus the boss clock.
+function drawTideAhead(ctx, run) {
+  const c = run.combat;
+  const plan = computePlan(run);
+  panel(ctx, 736, 46, 520, 60, 'rgba(10,26,44,0.92)', PAL.goldDeep);
+  text(ctx, 'TIDE AHEAD · WHAT RESOLVES WHEN', 996, 59, 12, PAL.gold, 'center', SANS, '900');
+  for (let phase = 0; phase < 3; phase++) {
+    const cx = 802 + phase * 122;
+    const p = plan.perPhase[phase];
+    text(ctx, PHASES[phase].name + ' x' + phaseMult(run, phase), cx, 76, 14, PHASES[phase].color, 'center', SANS, '900');
+    const bits = [];
+    if (p.dmg > 0) bits.push(p.dmg + ' DMG');
+    if (p.wardGain > 0) bits.push('+' + p.wardGain + ' WARD');
+    const main = bits.length ? bits.join(' · ') : '—';
+    if (p.incoming > 0) {
+      const strike = 'STRIKE ' + p.incoming;
+      ctx.font = '800 12px ' + SANS;
+      const wMain = ctx.measureText(main).width;
+      const wStrike = ctx.measureText(strike).width;
+      const total = wMain + 8 + wStrike;
+      text(ctx, main, cx - total / 2, 95, 12, PAL.cream, 'left', SANS, '800');
+      text(ctx, strike, cx - total / 2 + wMain + 8, 95, 12, '#ff8a70', 'left', SANS, '900');
+    } else {
+      text(ctx, main, cx, 95, 12.5,
+        bits.length ? PAL.cream : 'rgba(247,239,219,0.45)', 'center', SANS, '800');
+    }
+  }
+  const boss = c.foes.find((f) => f.isBoss && f.hp > 0);
+  const bx = 802 + 3 * 122;
+  text(ctx, 'BOSS', bx, 78, 14, '#ffb59d', 'center', SANS, '900');
+  text(ctx, boss ? 'THIS ROOM' : 'IN ' + Math.max(1, 17 - run.room) + ' ROOMS',
+    bx, 96, 12.5, PAL.cream, 'center', SANS, '800');
 }
 
 function drawTideStrip(ctx, run, ui) {
   const c = run.combat;
-  text(ctx, 'Each tide phase multiplies your card (x1 → x2 → x3) — foes strike on their marked phase.',
-    664, 27, 17.5, PAL.cream, 'center', SERIF, '700');
   for (let phase = 0; phase < 3; phase++) {
     const x = SLOT_X[phase] - SLOT_W / 2;
     const inst = c.queue[phase];
     const mult = phaseMult(run, phase);
     const fills = ['rgba(38,84,110,0.92)', 'rgba(18,96,90,0.92)', 'rgba(122,84,18,0.94)'];
-    panel(ctx, x, 42, SLOT_W, 74, fills[phase], PHASES[phase].color);
-    text(ctx, PHASES[phase].name + ' x' + mult, x + 14, 60, 17, PHASES[phase].color, 'left', SANS, '900');
+    panel(ctx, x, 114, SLOT_W, 62, fills[phase], PHASES[phase].color);
+    text(ctx, PHASES[phase].name + ' x' + mult, x + 14, 132, 16, PHASES[phase].color, 'left', SANS, '900');
     // enemy strike markers on this phase
     const strikers = c.foes.filter((f) => f.hp > 0 && f.intent && f.intent.kind === 'strike' && f.intent.phase === phase);
     if (strikers.length) {
       const dmg = strikers.reduce((s, f) => s + Math.max(0, f.intent.amount), 0);
-      chip(ctx, 'STRIKE ' + dmg, x + SLOT_W - 58, 60, PAL.coral, '#fff', 13);
+      chip(ctx, 'STRIKE ' + dmg, x + SLOT_W - 58, 132, PAL.coral, '#fff', 13);
     }
     if (inst) {
       const card = cardOf(inst);
@@ -301,28 +391,28 @@ function drawTideStrip(ctx, run, ui) {
         nameSize -= 1;
         ctx.font = '900 ' + nameSize + 'px ' + SANS;
       }
-      text(ctx, card.name, x + 14, 88, nameSize, '#fff', 'left', SANS, '900');
-      text(ctx, head.label, x + SLOT_W - 14, 88, 19,
+      text(ctx, card.name, x + 14, 156, nameSize, '#fff', 'left', SANS, '900');
+      text(ctx, head.label, x + SLOT_W - 14, 156, 19,
         head.kind === 'ward' ? '#9fe8d8' : '#ffd9a8', 'right', SANS, '900');
-      text(ctx, suitOf(card).rider, x + 14, 106, 11.5, 'rgba(255,255,255,0.75)', 'left', SANS, '700');
+      text(ctx, suitOf(card).rider, x + 14, 169, 10.5, 'rgba(255,255,255,0.75)', 'left', SANS, '700');
     } else {
       text(ctx, ui.selected >= 0 ? 'CLICK TO QUEUE HERE' : 'QUEUE A CARD HERE',
-        x + SLOT_W / 2, 92, 14, 'rgba(255,255,255,0.55)', 'center', SANS, '800');
+        x + SLOT_W / 2, 156, 14, 'rgba(255,255,255,0.55)', 'center', SANS, '800');
     }
     if (phase < 2) {
-      text(ctx, '→', SLOT_X[phase] + SLOT_W / 2 + 9, 79, 24, PAL.creamDim, 'center', SANS, '900');
+      text(ctx, '→', SLOT_X[phase] + SLOT_W / 2 + 10, 145, 24, PAL.creamDim, 'center', SANS, '900');
     }
-    regions.push({ x, y: 42, w: SLOT_W, h: 74, action: 'slot', phase });
+    regions.push({ x, y: 114, w: SLOT_W, h: 62, action: 'slot', phase });
   }
   // PLAN line
-  panel(ctx, 204, 124, 920, 34, 'rgba(16,38,59,0.9)', PAL.goldDeep);
-  text(ctx, planText(run), 664, 142, 16.5, PAL.cream, 'center', SANS, '800');
+  panel(ctx, 140, 184, 1000, 32, 'rgba(16,38,59,0.9)', PAL.goldDeep);
+  text(ctx, planText(run), 640, 201, 16.5, PAL.cream, 'center', SANS, '800');
   // tutorial strip on a dark backing for legibility
   ctx.fillStyle = 'rgba(6,18,30,0.55)';
-  rr(ctx, 150, 162, 1028, 28, 8);
+  rr(ctx, 245, 222, 790, 27, 8);
   ctx.fill();
-  text(ctx, 'HOW TO PLAY:  1 CLICK A CARD   2 QUEUE IT — EBB x1 · FLOW x2 · FLOOD x3   3 WARD BEFORE THEIR STRIKE   [E] RELEASE THE TIDE',
-    664, 177, 14.5, 'rgba(247,239,219,0.95)', 'center', SANS, '800');
+  text(ctx, 'HOW TO PLAY:  1 CLICK A CARD   2 QUEUE IT — EBB x1 · FLOW x2 · FLOOD x3   3 WARD BEFORE THEIR STRIKE   [E] RELEASE',
+    640, 236, 13.5, 'rgba(247,239,219,0.95)', 'center', SANS, '800');
 }
 
 function intentLabel(foe) {
@@ -382,8 +472,8 @@ function drawCombatScene(ctx, run, ui, t) {
   const chipsLater = []; // intent/status chips draw after the tide strip
   // keeper
   drawKeeper(ctx, 168, groundY, 118, run.keeper.id);
-  if (c.ward > 0) chip(ctx, 'WARD ' + c.ward, 168, groundY - 268, PAL.seafoamDim, '#fff', 15);
-  if (c.current > 0) chip(ctx, 'CURRENT +' + c.current, 168, groundY - 302, '#3a6ea5', '#fff', 13);
+  if (c.ward > 0) chip(ctx, 'WARD ' + c.ward, 92, groundY - 196, PAL.seafoamDim, '#fff', 15);
+  if (c.current > 0) chip(ctx, 'CURRENT +' + c.current, 92, groundY - 232, '#3a6ea5', '#fff', 13);
   hpBar(ctx, 168, groundY + 2, 190, run.hp, run.maxHp, run.hp + ' / ' + run.maxHp + ' HP');
   ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.8)'; ctx.shadowBlur = 5;
   text(ctx, run.keeper.name, 168, groundY + 34, 14, PAL.cream, 'center', SANS, '900');
@@ -407,7 +497,7 @@ function drawCombatScene(ctx, run, ui, t) {
   const bossEntry = alive.find(({ foe }) => foe.isBoss);
   const others = alive.filter(({ foe }) => !foe.isBoss);
   const spots = [];
-  if (bossEntry) spots.push({ ...bossEntry, x: 600, s: 130 });
+  if (bossEntry) spots.push({ ...bossEntry, x: 600, s: 122 });
   const otherX = bossEntry ? [905, 1125] : [620, 905, 1125].slice(0, others.length);
   if (!bossEntry && others.length === 1) otherX[0] = 760;
   if (!bossEntry && others.length === 2) { otherX[0] = 640; otherX[1] = 980; }
@@ -423,7 +513,7 @@ function drawCombatScene(ctx, run, ui, t) {
     }
     drawCreature(ctx, foe.kind, x, groundY, s, run.act, foe.isBoss, t);
     const heightF = KIND_HEIGHT[foe.kind] ?? 1.8;
-    const chipY = Math.max(206, groundY - s * heightF - 16);
+    const chipY = Math.max(266, groundY - s * heightF - 16);
     const chipX = foe.isBoss ? x - 178 : x;
     chipsLater.push(() => {
       chip(ctx, intentLabel(foe), chipX, chipY,
@@ -552,6 +642,8 @@ export function drawCombat(ctx, run, ui, t) {
   regions.length = 0;
   const chipsLater = drawCombatScene(ctx, run, ui, t);
   drawTopBar(ctx, run);
+  drawThesisBanner(ctx);
+  drawTideAhead(ctx, run);
   drawTideStrip(ctx, run, ui);
   for (const draw of chipsLater) draw();
   drawHand(ctx, run, ui);
@@ -620,84 +712,187 @@ export function drawTitle(ctx, run, ui, t) {
 }
 
 const NODE_STYLE = {
-  fight: ['FIGHT', '#3a6ea5'], elite: ['ELITE', '#b23a2e'], event: ['?', '#2a9d8f'],
-  shop: ['SHOP', '#8a6d1f'], rest: ['REST', '#2e7d6b'], forge: ['FORGE', '#7a4a21'],
-  boss: ['BOSS', '#8c1f1f'],
+  fight: ['FIGHT', '#3a6ea5', 'hook'], elite: ['ELITE', '#b23a2e', 'jaw'],
+  event: ['EVENT', '#2a9d8f', 'compass'], shop: ['SHOP', '#8a6d1f', 'coin'],
+  rest: ['REST', '#2e7d6b', 'moon'], forge: ['FORGE', '#7a4a21', 'hammer'],
+  boss: ['BOSS', '#8c1f1f', 'trident'],
 };
 
-export function drawMap(ctx, run, ui, t) {
+// The act chart as a winding coastal route (ROADWRIGHT map grammar): room
+// tiles along an S-curve over the sea, sailed tiles lit gold, choices
+// glowing, the road ahead dark, keeper standing on the current tile and
+// the act boss looming at the route's end. Real map state throughout.
+export function drawMap(ctx, run, ui, t, overlay = false) {
   regions.length = 0;
-  screenBg(ctx, run, t);
-  text(ctx, 'ACT ' + run.act + ' OF 3 · 51 ROOMS · CHART YOUR COURSE', 40, 52, 31, PAL.gold, 'left', SERIF, '900');
-  text(ctx, 'HP ' + run.hp + '/' + run.maxHp + ' · ' + run.gold + ' GOLD · DECK ' + run.deck.length +
-    ' · CHARMS ' + run.charms.length + '/160', W - 40, 52, 17, PAL.cream, 'right', SANS, '800');
-  panel(ctx, 60, 92, W - 120, 540, 'rgba(247,239,219,0.96)', PAL.goldDeep);
-  // chart grid + compass rose
-  ctx.strokeStyle = 'rgba(16,38,59,0.12)';
-  ctx.lineWidth = 1;
-  for (let gx = 100; gx < W - 80; gx += 56) { ctx.beginPath(); ctx.moveTo(gx, 100); ctx.lineTo(gx, 624); ctx.stroke(); }
-  for (let gy = 120; gy < 624; gy += 56) { ctx.beginPath(); ctx.moveTo(68, gy); ctx.lineTo(W - 68, gy); ctx.stroke(); }
-  drawMotif(ctx, 'compass', 640, 585, 80, 80, 'rgba(16,38,59,0.35)');
-  text(ctx, ['THE SHALLOWS', 'THE DROWNED COAST', 'THE FLOOD ITSELF'][run.act - 1],
-    110, 130, 22, PAL.inkSoft, 'left', SERIF, '700');
+  drawScene(ctx, W, H, run.act, t, { minimal: true });
+  ctx.fillStyle = 'rgba(6,18,30,0.22)';
+  ctx.fillRect(0, 0, W, H);
 
-  const colX = (col) => 104 + col * 66;
-  const rowY = (node) => {
-    const colNodes = run.map[node.col];
-    return 372 + (node.row - (colNodes.length - 1) / 2) * 152;
+  const visitedNodes = run.visited.map((id) => run.map.flat().find((n) => n.id === id)).filter(Boolean);
+  text(ctx, 'YOUR TIDE CHARTED ' + visitedNodes.length + ' OF 17 ROOMS SO FAR',
+    W / 2, 48, 39, PAL.gold, 'center', SERIF, '900');
+  // counts line, colored per room type, from the rooms actually sailed
+  const counts = {};
+  for (const node of visitedNodes) counts[node.type] = (counts[node.type] || 0) + 1;
+  const countParts = Object.entries(counts)
+    .sort((a, b) => b[1] - a[1])
+    .map(([type, n]) => ({ label: NODE_STYLE[type][0] + ' ' + n, color: NODE_STYLE[type][1] === '#8a6d1f' ? PAL.gold : NODE_STYLE[type][1] }));
+  ctx.font = '900 17px ' + SANS;
+  const prefix = 'ROOMS SAILED:  ';
+  const sep = '  ·  ';
+  const totalW = ctx.measureText(prefix).width
+    + countParts.reduce((s, p) => s + ctx.measureText(p.label).width, 0)
+    + ctx.measureText(sep).width * Math.max(0, countParts.length - 1);
+  let cx = W / 2 - totalW / 2;
+  text(ctx, prefix, cx, 88, 17, PAL.cream, 'left', SANS, '900');
+  cx += ctx.measureText(prefix).width;
+  countParts.forEach((part, i) => {
+    text(ctx, part.label, cx, 88, 17, part.color, 'left', SANS, '900');
+    cx += ctx.measureText(part.label).width;
+    if (i < countParts.length - 1) {
+      text(ctx, sep, cx, 88, 17, PAL.creamDim, 'left', SANS, '900');
+      cx += ctx.measureText(sep).width;
+    }
+  });
+  if (!countParts.length) {
+    text(ctx, 'NO ROOMS SAILED YET — THE BOSS WAITS AT ROOM 17', W / 2, 88, 17, PAL.cream, 'center', SANS, '900');
+  }
+  text(ctx, 'HP ' + run.hp + '/' + run.maxHp + ' · ' + run.gold + ' GOLD · DECK ' + run.deck.length +
+    ' · CHARMS ' + run.charms.length + '/160', 24, 88, 14.5, PAL.cream, 'left', SANS, '800');
+  text(ctx, 'ACT ' + run.act + ' · ' + ['THE SHALLOWS', 'THE DROWNED COAST', 'THE FLOOD ITSELF'][run.act - 1],
+    W - 24, 88, 14.5, PAL.cream, 'right', SANS, '800');
+
+  // route geometry: anchors sweep an S across the sea, boss at the right
+  const anchorX = (col) => 104 + col * 67;
+  const anchorY = (col) => 498 - Math.sin((col / 16) * Math.PI) * 188;
+  const nodePos = (node) => {
+    const w = run.map[node.col].length;
+    return {
+      x: anchorX(node.col) + (node.row - (w - 1) / 2) * 10 + (node.type === 'boss' ? 10 : 0),
+      y: anchorY(node.col) + (node.row - (w - 1) / 2) * 86,
+    };
   };
   const byId = (id) => run.map.flat().find((n) => n.id === id);
-  const reachable = new Set(run.visited.length === 0 ? [run.nodeId] : byId(run.nodeId).next);
-  // edges
+  const here = byId(run.nodeId);
+  const reachable = new Set(run.visited.length === 0 ? [run.nodeId] : here.next);
+
+  // boss silhouette looming behind the final tile
+  const bossKind = ['siren', 'drowned', 'jelly'][run.act - 1];
+  ctx.save();
+  ctx.globalAlpha = 0.95;
+  drawCreature(ctx, bossKind, 1198, 648, 142, run.act, true, t);
+  ctx.restore();
+  ctx.fillStyle = 'rgba(10,26,46,0.2)';
+  ctx.beginPath(); ctx.ellipse(1198, 520, 150, 200, 0, 0, Math.PI * 2); ctx.fill();
+
+  // the route ribbon: dark ahead, lit gold where the tide has charted
+  const ribbon = (fromCol, toCol, style, width) => {
+    ctx.strokeStyle = style;
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let col = fromCol; col <= toCol; col++) {
+      const x = anchorX(col), y = anchorY(col);
+      if (col === fromCol) ctx.moveTo(x, y);
+      else {
+        const px = anchorX(col - 1), py = anchorY(col - 1);
+        ctx.quadraticCurveTo(px + 33, py, x, y);
+      }
+    }
+    ctx.stroke();
+  };
+  ribbon(0, 16, 'rgba(14,32,50,0.92)', 34);
+  ribbon(0, 16, 'rgba(62,90,120,0.85)', 26);
+  if (here) ribbon(0, here.col, 'rgba(201,143,46,0.9)', 26);
+  // paving stones along the ribbon
+  ctx.fillStyle = 'rgba(247,239,219,0.5)';
+  for (let i = 0; i <= 64; i++) {
+    const col = (i / 64) * 16;
+    const x = 104 + col * 67;
+    const y = 498 - Math.sin((col / 16) * Math.PI) * 188;
+    ctx.beginPath(); ctx.ellipse(x, y, 4.5, 2.6, 0, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // edges: sailed solid gold, choices bright dashed, ahead faint
   for (const node of run.map.flat()) {
+    const a = nodePos(node);
     for (const nextId of node.next) {
       const target = byId(nextId);
+      const b = nodePos(target);
       const sailed = run.visited.includes(node.id) && run.visited.includes(nextId);
-      ctx.strokeStyle = sailed ? PAL.coral : 'rgba(16,38,59,0.45)';
-      ctx.lineWidth = sailed ? 4 : 2.5;
+      const choice = node.id === run.nodeId && reachable.has(nextId) && !run.visited.includes(nextId);
+      ctx.strokeStyle = sailed ? PAL.gold : choice ? 'rgba(255,220,140,0.95)' : 'rgba(190,215,235,0.35)';
+      ctx.lineWidth = sailed ? 4.5 : choice ? 3.5 : 2.2;
       ctx.setLineDash(sailed ? [] : [7, 7]);
-      ctx.beginPath();
-      ctx.moveTo(colX(node.col), rowY(node));
-      ctx.lineTo(colX(target.col), rowY(target));
-      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
       ctx.setLineDash([]);
     }
   }
+
+  // room tiles
   for (const node of run.map.flat()) {
-    const x = colX(node.col), y = rowY(node);
-    const [label, color] = NODE_STYLE[node.type];
+    const { x, y } = nodePos(node);
+    const [label, color, motif] = NODE_STYLE[node.type];
     const isHere = node.id === run.nodeId && run.visited.length > 0;
     const isVisited = run.visited.includes(node.id);
     const canSail = reachable.has(node.id) && !isVisited;
-    const r = node.type === 'boss' ? 42 : 26;
+    const size = node.type === 'boss' ? 88 : 57;
     if (canSail) {
-      ctx.fillStyle = 'rgba(232,182,76,0.4)';
-      ctx.beginPath(); ctx.arc(x, y, r + 12 + Math.sin(t * 3) * 3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,214,120,' + (0.35 + 0.14 * Math.sin(t * 3)).toFixed(2) + ')';
+      rr(ctx, x - size / 2 - 9, y - size / 2 - 9, size + 18, size + 18, 16);
+      ctx.fill();
     }
-    ctx.fillStyle = isVisited && !isHere ? '#8a7a5a' : color;
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = isHere ? PAL.gold : PAL.cream;
-    ctx.lineWidth = isHere ? 5 : 3;
+    const tileGrad = ctx.createLinearGradient(x, y - size / 2, x, y + size / 2);
+    if (isVisited || canSail) {
+      tileGrad.addColorStop(0, '#fdf6e0');
+      tileGrad.addColorStop(1, '#e9dcbc');
+    } else {
+      tileGrad.addColorStop(0, '#2a4258');
+      tileGrad.addColorStop(1, '#16283c');
+    }
+    rr(ctx, x - size / 2, y - size / 2, size, size, 12);
+    ctx.fillStyle = tileGrad;
+    ctx.fill();
+    ctx.strokeStyle = isHere || canSail ? PAL.gold : isVisited ? PAL.goldDeep : 'rgba(190,215,235,0.4)';
+    ctx.lineWidth = isHere ? 4.5 : canSail ? 3.5 : 2;
     ctx.stroke();
-    text(ctx, isHere ? 'YOU' : isVisited ? '✓' : label, x, y + 1, node.type === 'boss' ? 17 : 13,
-      '#fff', 'center', SANS, '900');
+    const iconColor = isVisited || canSail ? color : 'rgba(190,215,235,0.75)';
+    drawMotif(ctx, motif, x, y - size * 0.14, size * 0.72, size * 0.6, iconColor);
+    text(ctx, isVisited && !isHere ? '✓ ' + label : label, x, y + size * 0.32,
+      node.type === 'boss' ? 16 : 12.5,
+      isVisited || canSail ? PAL.ink : 'rgba(220,235,248,0.85)', 'center', SANS, '900');
     if (node.type === 'boss') {
-      text(ctx, 'ENDS THE ACT', x - r - 12, y + 1, 12.5, PAL.ink, 'right', SANS, '800');
+      text(ctx, 'ENDS THE ACT', x, y + size / 2 + 16, 12.5, '#ffb59d', 'center', SANS, '900');
     }
-    if (canSail) regions.push({ x: x - r - 8, y: y - r - 8, w: (r + 8) * 2, h: (r + 8) * 2, action: 'node', idx: node.id });
+    if (canSail && !overlay) {
+      regions.push({ x: x - size / 2 - 6, y: y - size / 2 - 6, w: size + 12, h: size + 12, action: 'node', idx: node.id });
+    }
   }
-  // route summary buttons
-  const options = [...reachable].filter((id) => !run.visited.includes(id));
-  options.slice(0, 3).forEach((id, i) => {
-    const node = byId(id);
-    const x = 90 + i * 380, y = 656;
-    panel(ctx, x, y, 360, 58, NODE_STYLE[node.type][1], PAL.cream);
-    text(ctx, 'SAIL TO: ' + NODE_STYLE[node.type][0] +
-      (node.type === 'elite' ? ' — CHARM + GOLD' : node.type === 'boss' ? ' — ENDS THE ACT' :
-       node.type === 'rest' ? ' — HEAL OR UPGRADE' : node.type === 'shop' ? ' — SPEND ' + run.gold + ' GOLD' : ''),
-      x + 180, y + 30, 17, '#fff', 'center', SANS, '900');
-    regions.push({ x, y, w: 360, h: 58, action: 'node', idx: id });
-  });
+
+  // keeper standing on the current tile
+  if (here && run.visited.length > 0) {
+    const p = nodePos(here);
+    drawKeeper(ctx, p.x - 70, p.y + 38, 57, run.keeper.id);
+    chip(ctx, 'YOU', p.x + 4, p.y - 48, PAL.goldDeep, '#fff', 13);
+  }
+
+  if (overlay) {
+    panel(ctx, W / 2 - 260, 664, 520, 52, 'rgba(16,38,59,0.94)', PAL.goldDeep);
+    text(ctx, 'THE CHART SO FAR — [M] OR [ESC] BACK TO THE FIGHT', W / 2, 691, 16, PAL.cream, 'center', SANS, '900');
+  } else {
+    // route summary buttons
+    const options = [...reachable].filter((id) => !run.visited.includes(id));
+    options.slice(0, 3).forEach((id, i) => {
+      const node = byId(id);
+      const x = 90 + i * 380, y = 664;
+      panel(ctx, x, y, 360, 54, NODE_STYLE[node.type][1], PAL.cream);
+      text(ctx, 'SAIL TO: ' + NODE_STYLE[node.type][0] +
+        (node.type === 'elite' ? ' — CHARM + GOLD' : node.type === 'boss' ? ' — ENDS THE ACT' :
+         node.type === 'rest' ? ' — HEAL OR UPGRADE' : node.type === 'shop' ? ' — SPEND ' + run.gold + ' GOLD' : ''),
+        x + 180, y + 28, 17, '#fff', 'center', SANS, '900');
+      regions.push({ x, y, w: 360, h: 54, action: 'node', idx: id });
+    });
+  }
   vignette(ctx, W, H);
   volumeStrip(ctx);
 }
@@ -812,69 +1007,421 @@ export function drawRestForge(ctx, run, ui, t, forge) {
   volumeStrip(ctx);
 }
 
+// -------------------------------------------------------------------- codex
+
+export const CODEX_TABS = [
+  ['cards', 'CARDS', () => CARDS.length],
+  ['charms', 'CHARMS', () => CHARMS.length],
+  ['foes', 'FOES', () => FOES.length],
+  ['bosses', 'BOSSES', () => BOSSES.length],
+  ['events', 'EVENTS', () => EVENTS.length],
+  ['bottles', 'BOTTLED TIDES', () => BOTTLES.length],
+];
+export const CODEX_FILTERS = ['ALL', 'SALT', 'STORM', 'LANTERN', 'GILDED', 'ATTACK', 'WARD', 'SKILL', 'POWER'];
+
+export function codexList(ui) {
+  const tab = ui.codex.tab;
+  if (tab === 'cards') {
+    const f = ui.codex.filter;
+    if (f === 'ALL') return CARDS;
+    if (f === 'GILDED') return CARDS.filter((c) => c.gilded);
+    if (['SALT', 'STORM', 'LANTERN'].includes(f)) return CARDS.filter((c) => c.suit === f.toLowerCase());
+    return CARDS.filter((c) => c.type === f.toLowerCase());
+  }
+  return { charms: CHARMS, foes: FOES, bosses: BOSSES, events: EVENTS, bottles: BOTTLES }[tab];
+}
+
+function wrapLines(ctx, str, maxW, font) {
+  ctx.font = font;
+  const words = str.split(' ');
+  const lines = [];
+  let line = '';
+  for (const word of words) {
+    const trial = line ? line + ' ' + word : word;
+    if (ctx.measureText(trial).width > maxW && line) {
+      lines.push(line);
+      line = word;
+    } else line = trial;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+// Effect text with the tide multiplier applied to scaling numbers — the
+// EBB form vs FLOOD form comparison at the heart of the codex.
+function scaledEffectText(card, mult) {
+  const parts = [];
+  for (const [kind, amount, hits] of card.ops) {
+    const n = SCALING.has(kind) ? amount * mult : amount;
+    if (kind === 'dmg') parts.push(n + (hits ? ' DMG x' + hits : ' DMG'));
+    else if (kind === 'aoe') parts.push(n + ' DMG to ALL foes');
+    else if (kind === 'ward') parts.push('Gain ' + n + ' WARD');
+    else if (kind === 'draw') parts.push('Draw ' + n);
+    else if (kind === 'oil') parts.push('+' + n + ' OIL');
+    else if (kind === 'brine') parts.push(n + ' BRINED');
+    else if (kind === 'expose') parts.push(n + ' EXPOSED');
+    else if (kind === 'current') parts.push('+' + n + ' CURRENT');
+    else if (kind === 'heal') parts.push('Heal ' + n);
+    else if (kind === 'delay') parts.push('Delay strike +' + n + ' phase');
+    else if (kind === 'weaken') parts.push('Foe -' + n + ' DMG');
+    else if (kind === 'ebbBonus') parts.push('EBB: +' + n + ' DMG');
+    else if (kind === 'floodDraw') parts.push('FLOOD: draw ' + n);
+    else if (kind === 'power') parts.push(POWER_TEXT[amount]);
+  }
+  return parts.join('. ') + '.';
+}
+
+// The codex (ROADWRIGHT codex grammar): headline counts, tab row, filter
+// chips, a grid of real cards, and the EBB-vs-FLOOD comparison panel that
+// states the twist. Every tab lists real data; counts are computed live.
+export function drawCodex(ctx, run, ui, t) {
+  regions.length = 0;
+  drawScene(ctx, W, H, run ? run.act : 2, t, { minimal: true });
+  ctx.fillStyle = 'rgba(6,18,30,0.45)';
+  ctx.fillRect(0, 0, W, H);
+
+  text(ctx, 'CODEX · 480 CARDS · 1,440 TIDE-FORMS', 36, 52, 40, PAL.gold, 'left', SERIF, '900');
+  text(ctx, 'EVERY CARD, CHARM AND FOE IN THE FLOOD', W - 36, 40, 14, PAL.creamDim, 'right', SANS, '800');
+  chip(ctx, 'ESC CLOSE', W - 92, 66, 'rgba(16,38,59,0.9)', PAL.cream, 13);
+
+  // tab row
+  CODEX_TABS.forEach(([id, label, count], i) => {
+    const x = 36 + i * 204, y = 92, w = 194, h = 42;
+    const active = ui.codex.tab === id;
+    rr(ctx, x, y, w, h, 9);
+    ctx.fillStyle = active ? PAL.gold : 'rgba(16,38,59,0.88)';
+    ctx.fill();
+    ctx.strokeStyle = PAL.goldDeep;
+    ctx.lineWidth = active ? 2.5 : 1.4;
+    ctx.stroke();
+    text(ctx, label + '  ' + count(), x + w / 2, y + 22, 16.5,
+      active ? PAL.ink : PAL.cream, 'center', SANS, '900');
+    regions.push({ x, y, w, h, action: 'codexTab', idx: id });
+  });
+
+  const list = codexList(ui);
+  const pageSize = 10;
+  const pages = Math.max(1, Math.ceil(list.length / pageSize));
+  ui.codex.page = Math.min(ui.codex.page, pages - 1);
+  ui.codex.selected = Math.min(ui.codex.selected, list.length - 1);
+  const pageItems = list.slice(ui.codex.page * pageSize, ui.codex.page * pageSize + pageSize);
+
+  // filter chips (cards tab) + page indicator
+  if (ui.codex.tab === 'cards') {
+    let fx = 36;
+    for (const f of CODEX_FILTERS) {
+      ctx.font = '900 13.5px ' + SANS;
+      const w = ctx.measureText(f).width + 24;
+      const active = ui.codex.filter === f;
+      rr(ctx, fx, 146, w, 30, 8);
+      ctx.fillStyle = active ? PAL.cream : 'rgba(16,38,59,0.85)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(201,143,46,0.7)';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+      text(ctx, f, fx + w / 2, 162, 13.5, active ? PAL.ink : PAL.cream, 'center', SANS, '900');
+      regions.push({ x: fx, y: 146, w, h: 30, action: 'codexFilter', idx: f });
+      fx += w + 8;
+    }
+  } else {
+    const tabLabel = CODEX_TABS.find(([id]) => id === ui.codex.tab)[1];
+    text(ctx, list.length + ' ' + tabLabel + ' — CLICK ONE TO INSPECT', 36, 162, 15, PAL.cream, 'left', SANS, '800');
+  }
+  text(ctx, list.length + ' SHOWN · PAGE ' + (ui.codex.page + 1) + ' / ' + pages,
+    W - 36, 162, 15, PAL.cream, 'right', SANS, '900');
+
+  // grid 5 x 2
+  pageItems.forEach((item, i) => {
+    const x = 36 + (i % 5) * 166;
+    const y = 190 + Math.floor(i / 5) * 216;
+    const w = 154, h = 204;
+    const pos = ui.codex.page * pageSize + i;
+    const selected = pos === ui.codex.selected;
+    if (ui.codex.tab === 'cards') {
+      drawCard(ctx, { cardId: item.id, upgraded: false }, x, y, w, h,
+        { phase: 2, selected });
+    } else {
+      panel(ctx, x, y, w, h, selected ? '#fdf6e0' : 'rgba(247,239,219,0.94)',
+        selected ? PAL.gold : PAL.goldDeep);
+      if (ui.codex.tab === 'foes' || ui.codex.tab === 'bosses') {
+        drawCreature(ctx, item.kind, x + w / 2, y + 104, 52, item.act, ui.codex.tab === 'bosses', t);
+        text(ctx, item.name, x + w / 2, y + 126, 13.5, PAL.ink, 'center', SANS, '900');
+        text(ctx, 'ACT ' + item.act + ' · ' + item.hp + ' HP', x + w / 2, y + 148, 13, '#5a6a7a', 'center', SANS, '800');
+        const kinds = [...new Set(item.pattern.map(([k]) => k.toUpperCase()))].join(' · ');
+        wrapLines(ctx, kinds, w - 18, '800 11.5px ' + SANS).slice(0, 2)
+          .forEach((line, li) => text(ctx, line, x + w / 2, y + 168 + li * 15, 11.5, '#5a6a7a', 'center', SANS, '800'));
+      } else if (ui.codex.tab === 'charms') {
+        drawMotif(ctx, 'shell', x + w / 2, y + 52, 64, 52, PAL.goldDeep);
+        wrapLines(ctx, item.name, w - 16, '900 14px ' + SANS).slice(0, 2)
+          .forEach((line, li) => text(ctx, line, x + w / 2, y + 96 + li * 17, 14, PAL.ink, 'center', SANS, '900'));
+        wrapLines(ctx, item.text, w - 18, '700 12px ' + SANS).slice(0, 3)
+          .forEach((line, li) => text(ctx, line, x + w / 2, y + 138 + li * 15, 12, '#5a6a7a', 'center', SANS, '700'));
+      } else if (ui.codex.tab === 'bottles') {
+        drawMotif(ctx, 'bottle', x + w / 2, y + 54, 56, 66, PAL.seafoamDim);
+        wrapLines(ctx, item.name, w - 16, '900 14px ' + SANS).slice(0, 2)
+          .forEach((line, li) => text(ctx, line, x + w / 2, y + 104 + li * 17, 14, PAL.ink, 'center', SANS, '900'));
+        text(ctx, item.text, x + w / 2, y + 152, 12.5, '#5a6a7a', 'center', SANS, '700');
+      } else { // events
+        drawMotif(ctx, 'compass', x + w / 2, y + 44, 56, 48, PAL.seafoamDim);
+        wrapLines(ctx, item.name, w - 16, '900 13.5px ' + SANS).slice(0, 2)
+          .forEach((line, li) => text(ctx, line, x + w / 2, y + 88 + li * 16, 13.5, PAL.ink, 'center', SANS, '900'));
+        wrapLines(ctx, item.text, w - 18, 'italic 700 11.5px ' + SERIF).slice(0, 4)
+          .forEach((line, li) => text(ctx, line, x + w / 2, y + 128 + li * 14.5, 11.5, '#5a6a7a', 'center', SERIF, '700'));
+      }
+    }
+    regions.push({ x, y, w, h, action: 'codexPick', idx: pos });
+  });
+
+  // right comparison / detail panel
+  const px = 884, pw = 360;
+  panel(ctx, px, 190, pw, 420, 'rgba(10,26,44,0.95)', PAL.goldDeep);
+  const sel = list[ui.codex.selected];
+  if (ui.codex.tab === 'cards' && sel) {
+    const suit = suitOf(sel);
+    let nameSize = 21;
+    ctx.font = '900 ' + nameSize + 'px ' + SANS;
+    while (ctx.measureText(sel.name).width > pw - 36 && nameSize > 13) {
+      nameSize -= 1;
+      ctx.font = '900 ' + nameSize + 'px ' + SANS;
+    }
+    text(ctx, sel.name, px + pw / 2, 222, nameSize, PAL.cream, 'center', SANS, '900');
+    text(ctx, suit.name + ' · ' + sel.type.toUpperCase() + ' · COST ' + sel.cost +
+      (sel.gilded ? ' · GILDED' : '') + (sel.keywords.length ? ' · ' + sel.keywords.join(' · ') : ''),
+      px + pw / 2, 246, 13, suit.color, 'center', SANS, '900');
+    // EBB form
+    text(ctx, 'EBB FORM x1', px + 24, 282, 15, PHASES[0].color, 'left', SANS, '900');
+    text(ctx, cardHeadline(sel, 0, false).label, px + pw - 24, 282, 22, PAL.cream, 'right', SANS, '900');
+    wrapLines(ctx, scaledEffectText(sel, 1), pw - 48, '700 14.5px ' + SANS).slice(0, 2)
+      .forEach((line, li) => text(ctx, line, px + 24, 306 + li * 19, 14.5, PAL.creamDim, 'left', SANS, '700'));
+    // FLOW form, the middle tide
+    text(ctx, 'FLOW FORM x2', px + 24, 352, 15, PHASES[1].color, 'left', SANS, '900');
+    text(ctx, cardHeadline(sel, 1, false).label, px + pw - 24, 352, 22, PAL.cream, 'right', SANS, '900');
+    wrapLines(ctx, scaledEffectText(sel, 2), pw - 48, '700 14.5px ' + SANS).slice(0, 2)
+      .forEach((line, li) => text(ctx, line, px + 24, 376 + li * 19, 14.5, PAL.creamDim, 'left', SANS, '700'));
+    // twist banner
+    rr(ctx, px + 24, 414, pw - 48, 44, 9);
+    ctx.fillStyle = PAL.gold;
+    ctx.fill();
+    text(ctx, 'HELD FOR FLOOD → x3', px + pw / 2, 437, 21, PAL.ink, 'center', SANS, '900');
+    // FLOOD form
+    text(ctx, 'FLOOD FORM x3', px + 24, 488, 15, PHASES[2].color, 'left', SANS, '900');
+    text(ctx, cardHeadline(sel, 2, false).label, px + pw - 24, 488, 26, '#ffd9a8', 'right', SANS, '900');
+    wrapLines(ctx, scaledEffectText(sel, 3), pw - 48, '700 14.5px ' + SANS).slice(0, 2)
+      .forEach((line, li) => text(ctx, line, px + 24, 514 + li * 19, 14.5, PAL.cream, 'left', SANS, '700'));
+    text(ctx, 'SUIT RIDER ON QUEUE: ' + suit.rider + ' · COST ' + sel.cost + ' OIL',
+      px + pw / 2, 560, 13.5, suit.color, 'center', SANS, '900');
+    text(ctx, 'ONE CARD, THREE FORMS — QUEUE LATE, HIT x3',
+      px + pw / 2, 586, 13, PAL.creamDim, 'center', SANS, '800');
+  } else if (sel) {
+    const title = sel.name;
+    let nameSize = 20;
+    ctx.font = '900 ' + nameSize + 'px ' + SANS;
+    while (ctx.measureText(title).width > pw - 36 && nameSize > 12) {
+      nameSize -= 1;
+      ctx.font = '900 ' + nameSize + 'px ' + SANS;
+    }
+    text(ctx, title, px + pw / 2, 228, nameSize, PAL.cream, 'center', SANS, '900');
+    let lines = [];
+    if (ui.codex.tab === 'charms') {
+      lines = ['TRIGGER: ' + sel.trigger.toUpperCase(), '', ...wrapLines(ctx, sel.text, pw - 56, '700 16px ' + SANS),
+        '', 'One of 160 tide-charms — 20 families', 'in 8 materials, each stronger.'];
+    } else if (ui.codex.tab === 'bottles') {
+      lines = [sel.text, '', 'One of 36 bottled tides — 12 effects', 'in 3 strengths. One use, any phase.'];
+    } else if (ui.codex.tab === 'foes' || ui.codex.tab === 'bosses') {
+      lines = ['ACT ' + sel.act + ' · ' + sel.hp + ' HP', '',
+        'INTENT PATTERN:', ...sel.pattern.map(([k, phase, amount]) =>
+          PHASES[phase].name + ': ' + k.toUpperCase() + (amount ? ' ' + amount : ''))];
+      if (sel.phase2) lines.push('', ...wrapLines(ctx, sel.phase2, pw - 56, 'italic 700 15px ' + SERIF));
+      if (ui.codex.tab === 'foes') lines.push('', sel.elite ? 'ELITE — drops a charm.' : 'Drops gold; sometimes a card.');
+    } else {
+      lines = [...wrapLines(ctx, sel.text, pw - 56, 'italic 700 16px ' + SERIF), '',
+        'CHOICES:', ...sel.choices.map((c) => '· ' + c.label)];
+    }
+    lines.slice(0, 16).forEach((line, li) =>
+      text(ctx, line, px + pw / 2, 268 + li * 21, 15, PAL.creamDim, 'center', SANS, '700'));
+  }
+
+  // archetype / suit count chips, computed from the real card pool
+  const counts = [
+    ['ATTACK', CARDS.filter((c) => c.type === 'attack').length, '#e07a5f'],
+    ['WARD', CARDS.filter((c) => c.type === 'ward').length, '#3ec6b8'],
+    ['SKILL', CARDS.filter((c) => c.type === 'skill').length, '#8ecae6'],
+    ['POWER', CARDS.filter((c) => c.type === 'power').length, '#e8b64c'],
+    ['GILDED', CARDS.filter((c) => c.gilded).length, '#c98f2e'],
+    ['SALT', CARDS.filter((c) => c.suit === 'salt').length, '#e07a5f'],
+    ['STORM', CARDS.filter((c) => c.suit === 'storm').length, '#8ecae6'],
+    ['LANTERN', CARDS.filter((c) => c.suit === 'lantern').length, '#e8b64c'],
+  ];
+  ctx.font = '900 14px ' + SANS;
+  const chipWidths = counts.map(([label, n]) => ctx.measureText(label + ' ' + n).width + 28);
+  let chipX = (W - (chipWidths.reduce((s, w) => s + w, 0) + (counts.length - 1) * 10)) / 2;
+  counts.forEach(([label, n, color], i) => {
+    const labelText = label + ' ' + n;
+    const w = chipWidths[i];
+    rr(ctx, chipX, 626, w, 34, 8);
+    ctx.fillStyle = 'rgba(16,38,59,0.9)';
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    text(ctx, labelText, chipX + w / 2, 644, 14, PAL.cream, 'center', SANS, '900');
+    chipX += w + 10;
+  });
+  text(ctx, 'ARROW KEYS PAGE + TAB · F FILTER · CLICK TO INSPECT · ESC CLOSE',
+    W / 2, 692, 15, 'rgba(247,239,219,0.85)', 'center', SANS, '800');
+  vignette(ctx, W, H);
+  volumeStrip(ctx);
+}
+
 export function drawLedger(ctx, run, ui, t) {
   regions.length = 0;
   screenBg(ctx, run, t);
   const won = run.over === 'won';
-  text(ctx, won ? 'RUN WON — GRADE ' + runGrade(run) : 'THE TIDE TAKES THE LAMP',
-    W / 2, 84, 52, PAL.gold, 'center', SERIF, '900');
-  text(ctx, won ? 'THE LIGHT HOLDS · ALL 3 ACTS & 51 ROOMS CLEARED'
-    : 'ACT ' + run.act + ' · ROOM ' + ((run.act - 1) * 17 + run.room) + ' OF 51 · THE SEA KEEPS THE REST',
-    W / 2, 130, 19, PAL.cream, 'center', SANS, '800');
-  // bosses beaten
-  panel(ctx, 70, 170, 340, 430, 'rgba(16,38,59,0.92)', PAL.goldDeep);
-  text(ctx, 'BOSSES BEATEN (' + run.stats.bosses.length + ' / 3 ACTS)', 240, 204, 17, PAL.gold, 'center', SANS, '900');
-  run.stats.bosses.forEach((name, i) => {
-    panel(ctx, 92, 232 + i * 86, 296, 72, 'rgba(247,239,219,0.1)', PAL.seafoamDim);
-    text(ctx, 'ACT ' + (i + 1) + ': ' + name.replace('THE ', ''), 240, 258 + i * 86, 16, PAL.cream, 'center', SANS, '900');
-    text(ctx, 'CLEARED · 17 ROOMS', 240, 284 + i * 86, 13, PAL.seafoam, 'center', SANS, '800');
+  const s = run.stats;
+  // headline + score pill (ROADWRIGHT run-won grammar)
+  text(ctx, won ? 'RUN WON · 51 ROOMS · 3 BOSSES' : 'THE TIDE TAKES THE LAMP',
+    36, 62, 46, PAL.gold, 'left', SERIF, '900');
+  const scoreLabel = 'SCORE ' + runScore(run).toLocaleString('en-US') + ' · GRADE ' + runGrade(run);
+  ctx.font = '900 19px ' + SANS;
+  const scoreW = ctx.measureText(scoreLabel).width + 40;
+  rr(ctx, W - 36 - scoreW, 28, scoreW, 46, 12);
+  ctx.fillStyle = PAL.gold;
+  ctx.fill();
+  ctx.strokeStyle = PAL.goldDeep;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  text(ctx, scoreLabel, W - 36 - scoreW / 2, 52, 19, PAL.ink, 'center', SANS, '900');
+  text(ctx, run.keeper.name + ' · SEED #' + run.seed + ' · ' +
+    (won ? 'THE LIGHT HOLDS — ALL 3 ACTS CLEARED'
+      : 'ACT ' + run.act + ' · ROOM ' + ((run.act - 1) * 17 + run.room) + ' OF 51 · ' +
+        s.bosses.length + ' OF 3 BOSSES BEATEN'),
+    36, 100, 16.5, PAL.cream, 'left', SANS, '800');
+
+  // left: bosses beaten portraits + fight ledger
+  panel(ctx, 36, 124, 360, 388, 'rgba(16,38,59,0.92)', PAL.goldDeep);
+  text(ctx, 'BOSSES BEATEN', 216, 152, 18, PAL.gold, 'center', SANS, '900');
+  s.bosses.forEach((name, i) => {
+    const y = 168 + i * 78;
+    const def = BOSSES.find((b) => b.name === name);
+    panel(ctx, 54, y, 324, 68, 'rgba(247,239,219,0.1)', PAL.seafoamDim);
+    if (def) drawCreature(ctx, def.kind, 100, y + 64, 36, def.act, true, t);
+    let bossNameSize = 16.5;
+    ctx.font = '900 ' + bossNameSize + 'px ' + SANS;
+    while (ctx.measureText(name).width > 222 && bossNameSize > 12) {
+      bossNameSize -= 0.5;
+      ctx.font = '900 ' + bossNameSize + 'px ' + SANS;
+    }
+    text(ctx, name, 148, y + 28, bossNameSize, PAL.cream, 'left', SANS, '900');
+    text(ctx, 'ACT ' + (i + 1) + ' CLEARED · 17 ROOMS', 148, y + 50, 13, PAL.seafoam, 'left', SANS, '800');
   });
-  text(ctx, run.keeper.name, 240, 566, 15, PAL.creamDim, 'center', SANS, '800');
-  // run ledger
-  panel(ctx, 440, 170, 400, 430, 'rgba(16,38,59,0.92)', PAL.goldDeep);
-  text(ctx, 'RUN LEDGER', 640, 204, 19, PAL.gold, 'center', SANS, '900');
-  const rows = [
-    ['ROOMS CLEARED', run.roomsCleared + ' / 51'],
-    ['PEAK FLOOD x3', run.stats.peakFlood + ' DMG'],
-    ['CARDS QUEUED', String(run.stats.cardsQueued)],
-    ['TIDE-CHARMS HELD', run.charms.length + ' / 160'],
-    ['FOES FELLED', String(run.stats.kills)],
-    ['TOTAL DAMAGE DEALT', run.stats.dmg.toLocaleString('en-US')],
+  const fightRows = [
+    ['FIGHTS', String(s.fights || 0)],
+    ['DAMAGE DEALT', s.dmg.toLocaleString('en-US')],
+    ['DAMAGE TAKEN', String(s.taken || 0)],
+    ['FOES FELLED', String(s.kills)],
   ];
-  rows.forEach(([label, value], i) => {
-    const y = 248 + i * 42;
-    text(ctx, label, 472, y, 16, PAL.creamDim, 'left', SANS, '800');
-    text(ctx, value, 808, y, 19, PAL.cream, 'right', SANS, '900');
-    ctx.strokeStyle = 'rgba(247,239,219,0.18)';
-    ctx.beginPath(); ctx.moveTo(472, y + 20); ctx.lineTo(808, y + 20); ctx.stroke();
+  fightRows.forEach(([label, value], i) => {
+    const y = 428 + i * 24;
+    text(ctx, label, 60, y, 14.5, PAL.creamDim, 'left', SANS, '800');
+    text(ctx, value, 372, y, 16, PAL.cream, 'right', SANS, '900');
   });
-  panel(ctx, 500, 508, 280, 58, 'rgba(232,182,76,0.16)', PAL.gold);
-  text(ctx, 'RUN SCORE  ' + runScore(run).toLocaleString('en-US') + ' PTS', 640, 538, 21, PAL.gold, 'center', SANS, '900');
-  // final deck
-  panel(ctx, 870, 170, 340, 430, 'rgba(16,38,59,0.92)', PAL.goldDeep);
-  text(ctx, 'FINAL DECK (' + run.deck.length + ') · ' + run.charms.length + ' / 160 CHARMS',
-    1040, 204, 16, PAL.gold, 'center', SANS, '900');
-  const shown = run.deck.slice(0, 12);
-  shown.forEach((inst, i) => {
-    const card = cardOf(inst);
-    const x = 892 + (i % 4) * 76, y = 232 + Math.floor(i / 4) * 74;
-    rr(ctx, x, y, 68, 64, 7);
-    ctx.fillStyle = suitOf(card).color;
-    ctx.globalAlpha = 0.88;
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    wrap(ctx, card.name, x + 34, y + 20, 60, 9.5, '#fff', 11.5);
-  });
-  if (run.deck.length > 12) {
-    text(ctx, '+' + (run.deck.length - 12) + ' MORE CARDS', 1040, 470, 15, PAL.creamDim, 'center', SANS, '800');
+
+  // center: keeper in a lit archway
+  panel(ctx, 412, 124, 456, 388, 'rgba(16,38,59,0.92)', PAL.goldDeep);
+  const archX = 640, archTop = 150, archW = 300, archBottom = 478;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(archX - archW / 2, archBottom);
+  ctx.lineTo(archX - archW / 2, archTop + archW / 2);
+  ctx.arc(archX, archTop + archW / 2, archW / 2, Math.PI, 0);
+  ctx.lineTo(archX + archW / 2, archBottom);
+  ctx.closePath();
+  const dawn = ctx.createLinearGradient(0, archTop, 0, archBottom);
+  dawn.addColorStop(0, '#f7d98a');
+  dawn.addColorStop(0.55, '#e8a75c');
+  dawn.addColorStop(1, '#2a6a8a');
+  ctx.fillStyle = dawn;
+  ctx.fill();
+  ctx.clip();
+  // sea + sun inside the arch
+  ctx.fillStyle = '#fff3c4';
+  ctx.beginPath(); ctx.arc(archX, archTop + 118, 44, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,243,196,0.8)';
+  ctx.lineWidth = 3;
+  for (let row = 0; row < 5; row++) {
+    const y = archBottom - 66 + row * 15;
+    ctx.beginPath();
+    for (let x = archX - archW / 2; x <= archX + archW / 2; x += 16) {
+      const yy = y + Math.sin(x * 0.03 + row * 1.6 + t * 0.8) * 3;
+      if (x === archX - archW / 2) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+    }
+    ctx.stroke();
   }
-  text(ctx, 'EXACT SEED #' + run.seed + ' · REPLAY READY', 1040, 566, 14, PAL.seafoam, 'center', SANS, '800');
-  panel(ctx, W / 2 - 330, 640, 300, 60, PAL.gold, PAL.goldDeep);
-  text(ctx, 'NEW RUN [N]', W / 2 - 180, 671, 22, PAL.ink, 'center', SANS, '900');
-  regions.push({ x: W / 2 - 330, y: 640, w: 300, h: 60, action: 'newRun' });
-  panel(ctx, W / 2 + 30, 640, 300, 60, 'rgba(16,38,59,0.92)', PAL.gold);
-  text(ctx, 'REPLAY SEED #' + run.seed + ' [R]', W / 2 + 180, 671, 19, PAL.gold, 'center', SANS, '900');
-  regions.push({ x: W / 2 + 30, y: 640, w: 300, h: 60, action: 'replay' });
+  ctx.restore();
+  ctx.beginPath();
+  ctx.moveTo(archX - archW / 2, archBottom);
+  ctx.lineTo(archX - archW / 2, archTop + archW / 2);
+  ctx.arc(archX, archTop + archW / 2, archW / 2, Math.PI, 0);
+  ctx.lineTo(archX + archW / 2, archBottom);
+  ctx.strokeStyle = PAL.gold;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  drawKeeper(ctx, archX, archBottom, 152, run.keeper.id);
+  text(ctx, won ? 'THE LIGHT HOLDS' : 'THE LAMP GOES OUT', archX, 500, 17, PAL.gold, 'center', SANS, '900');
+
+  // right: top card + run totals
+  panel(ctx, 884, 124, 360, 388, 'rgba(16,38,59,0.92)', PAL.goldDeep);
+  text(ctx, 'TOP CARD', 1064, 152, 18, PAL.gold, 'center', SANS, '900');
+  const top = topCard(run);
+  if (top) {
+    drawCard(ctx, { cardId: top.card.id, upgraded: false }, 908, 168, 150, 200, { phase: 2 });
+    text(ctx, top.dmg.toLocaleString('en-US'), 1150, 222, 40, '#ffd9a8', 'center', SANS, '900');
+    text(ctx, 'DAMAGE DEALT', 1150, 248, 13, PAL.creamDim, 'center', SANS, '800');
+    text(ctx, String(top.played), 1150, 296, 34, PAL.cream, 'center', SANS, '900');
+    text(ctx, 'TIMES PLAYED', 1150, 320, 13, PAL.creamDim, 'center', SANS, '800');
+  } else {
+    text(ctx, 'NO CARDS PLAYED', 1064, 260, 16, PAL.creamDim, 'center', SANS, '800');
+  }
+  const totalRows = [
+    ['PEAK FLOOD x3', s.peakFlood + ' DMG'],
+    ['CARDS QUEUED', String(s.cardsQueued)],
+    ['FINAL DECK', run.deck.length + ' CARDS'],
+    ['TIDE-CHARMS', run.charms.length + ' / 160'],
+  ];
+  totalRows.forEach(([label, value], i) => {
+    const y = 404 + i * 26;
+    text(ctx, label, 908, y, 14.5, PAL.creamDim, 'left', SANS, '800');
+    text(ctx, value, 1220, y, 16, PAL.cream, 'right', SANS, '900');
+  });
+
+  // bottom summary band: the tide you sailed, room by room
+  panel(ctx, 36, 528, 1208, 104, 'rgba(10,26,44,0.95)', PAL.goldDeep);
+  text(ctx, 'YOUR TIDE · SAILED BY YOUR HAND', 60, 556, 16, PAL.gold, 'left', SANS, '900');
+  text(ctx, 'HELD ' + (s.floodQueued || 0) + ' CARDS FOR THE FLOOD x3 · ' +
+    run.roomsCleared + ' ROOMS CLEARED · ' + run.hp + ' HP LEFT',
+    W - 60, 556, 15, PAL.cream, 'right', SANS, '800');
+  const roomTiles = Object.entries(s.roomTypes || {})
+    .sort((a, b) => b[1] - a[1]);
+  const tileW = roomTiles.length ? Math.min(158, (1208 - 48 - (roomTiles.length - 1) * 10) / roomTiles.length) : 0;
+  roomTiles.forEach(([type, n], i) => {
+    const x = 60 + i * (tileW + 10);
+    const [label, color, motif] = NODE_STYLE[type];
+    rr(ctx, x, 570, tileW, 48, 9);
+    ctx.fillStyle = 'rgba(247,239,219,0.1)';
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    drawMotif(ctx, motif, x + 26, 594, 34, 30, color === '#8a6d1f' ? PAL.gold : color);
+    text(ctx, label + ' ' + n, x + 48, 595, 16, PAL.cream, 'left', SANS, '900');
+  });
+
+  panel(ctx, W / 2 - 330, 652, 300, 60, PAL.gold, PAL.goldDeep);
+  text(ctx, 'NEW RUN [N]', W / 2 - 180, 683, 22, PAL.ink, 'center', SANS, '900');
+  regions.push({ x: W / 2 - 330, y: 652, w: 300, h: 60, action: 'newRun' });
+  panel(ctx, W / 2 + 30, 652, 300, 60, 'rgba(16,38,59,0.92)', PAL.gold);
+  text(ctx, 'REPLAY SEED #' + run.seed + ' [R]', W / 2 + 180, 683, 19, PAL.gold, 'center', SANS, '900');
+  regions.push({ x: W / 2 + 30, y: 652, w: 300, h: 60, action: 'replay' });
   vignette(ctx, W, H);
   volumeStrip(ctx);
 }
