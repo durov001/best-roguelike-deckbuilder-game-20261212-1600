@@ -14,7 +14,7 @@ const outDir = process.env.MAKEFUN_OUTPUT_DIR || '/output';
 // Fail loudly rather than hand in a dossier with missing pieces: the judge
 // reads the screenshots and the playable game, so both must be present.
 for (const required of ['game/index.html', 'screenshots/1-cover.jpg',
-  'screenshots/2-proofs.jpg', 'screenshots/3-map.jpg', 'screenshots/4-ledger.jpg']) {
+  'screenshots/2-map.jpg', 'screenshots/3-codex.jpg', 'screenshots/4-ledger.jpg']) {
   if (!existsSync(join(repoDir, required))) {
     throw new Error('floodmark: missing deliverable ' + required);
   }
